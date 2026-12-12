@@ -1,4 +1,4 @@
-<bar protocol-version="0" id="domain" title="Domain.Pizza" version="0.2.0" description="Domain lookup, DNS, prices and watches" icon="ri:link" category="utilities" refresh="1h" material="solid" open-mode="dialog" window-style="standard" widget="true" homepage="https://github.com/miantiao-me/domain.bar" license="Apache-2.0">
+<bar protocol-version="0" id="domain" title="Domain.Pizza" version="0.3.0" description="Domain lookup, DNS, prices and watches" icon="ri:link" category="utilities" refresh="1h" material="solid" open-mode="dialog" window-style="standard" widget="true" homepage="https://github.com/miantiao-me/domain.bar" license="Apache-2.0">
   <locale lang="zh-Hans" description="查询域名、DNS 和价格，查看关注列表" />
   <selection-actions>
     <action id="preview-domain" title="Inspect domain" match="url" present="popover">

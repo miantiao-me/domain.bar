@@ -3,7 +3,7 @@ import { languageInput, type BarManifest } from "./src/shared/manifest.ts";
 const manifest: BarManifest = {
   id: "domain",
   title: "Domain.Pizza",
-  version: "0.2.0",
+  version: "0.3.0",
   category: "utilities",
   description: "Domain lookup, DNS, prices and watches",
   locales: { "zh-Hans": { description: "查询域名、DNS 和价格，查看关注列表" } },
