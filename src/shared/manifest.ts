@@ -87,6 +87,17 @@ export function renderBar(manifest: BarManifest, script: string): string {
     sections.push(`  <locale ${attrs} />`);
   }
 
+  sections.push(`  <selection-actions>
+    <action id="preview-domain" title="Inspect domain" match="url" present="popover">
+      <locale lang="zh-Hans" title="查看域名" />
+    </action>
+  </selection-actions>
+  <share-actions>
+    <action id="preview-domain" title="Inspect domain" types="url" max="1">
+      <locale lang="zh-Hans" title="查看域名" />
+    </action>
+  </share-actions>`);
+
   const network = manifest.permissions?.network ?? [];
   const files = manifest.permissions?.file ?? [];
   if (network.length > 0 || files.length > 0) {

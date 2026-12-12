@@ -47,18 +47,20 @@ export function iconButton(
   onClick: () => void,
   { tooltip }: { tooltip: string },
 ): VNode {
+  const c = palette();
   return h(
     "ButtonBase",
     {
+      focusRingColor: c.accent,
       width: 28,
       height: 28,
       center: true,
       label: tooltip,
       tooltip,
       onClick,
-      tw: "rounded-lg shrink-0 focus-visible:bg-surfacePressed cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed",
+      tw: `rounded-lg shrink-0 cursor-pointer hover:bg-[${c.field}] active:bg-[${c.line}]`,
     },
-    Icon(name, 14, "textMuted"),
+    Icon(name, 14, c.muted),
   );
 }
 
@@ -79,22 +81,24 @@ export function prefersDark(): boolean {
 }
 
 const light = {
-  paper: "#f6f6f8",
-  ink: "#19191c",
-  muted: "#60606b",
-  field: "#e6e6eb",
-  line: "#d9d9de",
-  accent: "#b92737",
-  onAccent: "#f6f6f8",
+  paper: "#f9f6f2",
+  surface: "#fdfcfb",
+  ink: "#44362d",
+  muted: "#58514c",
+  field: "#e9e3da",
+  line: "#ded8d1",
+  accent: "#78553c",
+  urgent: "#a3000e",
 };
 const dark = {
-  paper: "#141416",
-  ink: "#f5f5f7",
-  muted: "#a1a1aa",
-  field: "#29292e",
-  line: "#303034",
-  accent: "#ff6363",
-  onAccent: "#141416",
+  paper: "#110e0d",
+  surface: "#221f1d",
+  ink: "#e8e4df",
+  muted: "#a9a49e",
+  field: "#2d2926",
+  line: "#37312d",
+  accent: "#bf9572",
+  urgent: "#ff847d",
 };
 
 export function palette() {
@@ -109,14 +113,13 @@ export function panel(width: number, height: number, children: Child[], inset = 
       preferredWidth: width,
       preferredHeight: height,
       safeArea: true,
-      material: { type: "glass", style: "clear", tint: "surface", interactive: false },
       tw: "size-full",
     },
     h(
       "Themed",
       {
-        theme: prefersDark() ? "dark" : "light",
-        tw: `size-full bg-[${c.paper}] text-[${c.ink}] rounded-[12px] border border-[${c.line}] ${inset ? "p-4" : ""}`,
+        theme: prefersDark() ? "vantablack" : "white",
+        tw: `size-full bg-[${c.paper}] text-[${c.ink}] ${inset ? "p-4" : ""}`,
       },
       ...children,
     ),
@@ -140,21 +143,50 @@ export function topbar(title: string, status: Status, open?: () => void): VNode 
             label: title,
             tooltip: "https://domain.pizza",
             onClick: open,
-            tw: "cursor-pointer hover:opacity-80 focus-visible:bg-surfaceHover",
+            focusRingColor: c.accent,
+            tw: "rounded-md cursor-pointer hover:opacity-90 active:opacity-75",
           },
           T(title, { tw: "text-[16px] font-bold" }),
         )
       : T(title, { tw: "text-[16px] font-bold" }),
     T(status.text, {
-      tw: `flex-1 min-w-0 text-right truncate text-[12px] text-[${status.tone ? c.accent : c.muted}]`,
+      tw: `flex-1 min-w-0 text-right truncate text-[12px] text-[${status.tone === "warning" ? c.urgent : status.tone ? c.accent : c.muted}]`,
       ...(status.tone === "warning" ? { tooltip: status.text } : {}),
     }),
   );
 }
 
-export function actionStyle(primary: boolean): string {
+export function actionButton(
+  label: string,
+  onClick: () => void,
+  {
+    key,
+    icon,
+    primary,
+    disabled = false,
+  }: {
+    key?: string;
+    icon: IconName;
+    primary?: boolean;
+    disabled?: boolean;
+  },
+): VNode {
   const c = palette();
-  return `h-9 rounded-[8px] border-0 font-semibold text-[14px] bg-[${primary ? c.accent : c.field}] text-[${primary ? c.onAccent : c.ink}] hover:opacity-90 active:opacity-80 focus-visible:border-focus focus-visible:border`;
+  const ink = primary ? c.paper : c.ink;
+  return h(
+    "ButtonBase",
+    {
+      ...(key ? { key } : {}),
+      label,
+      disabled,
+      focusRingColor: c.accent,
+      background: primary ? c.ink : c.field,
+      tw: `flex-row items-center justify-center h-9 gap-1.5 px-3 rounded-[8px] ${disabled ? "opacity-60" : "cursor-pointer hover:opacity-90 active:opacity-75"}`,
+      ...(disabled ? {} : { onClick }),
+    },
+    Icon(icon, 15, ink),
+    T(label, { textColor: ink, tw: "text-[14px] font-semibold truncate" }),
+  );
 }
 
 export function segments(
@@ -171,7 +203,6 @@ export function segments(
       "Part",
       {
         name: "track",
-
         tw: `flex-row h-9 p-[3px] gap-[3px] rounded-[9px] bg-[${c.field}] flex-1`,
       },
       labels.map((label, index) =>
@@ -180,8 +211,11 @@ export function segments(
           {
             name: "segment",
             index,
+            label,
+            focusRingColor: c.accent,
+            focusRingOffset: 0,
             center: true,
-            tw: `flex-1 h-full rounded-[8px] cursor-pointer focus-visible:border focus-visible:border-focus ${index === value ? "bg-[" + c.paper + "] shadow-sm" : "hover:bg-[" + c.paper + "]/50"}`,
+            tw: `flex-1 h-full rounded-[8px] cursor-pointer active:opacity-75 ${index === value ? "bg-[" + c.paper + "] shadow-sm hover:opacity-90" : "hover:bg-[" + c.paper + "]/50"}`,
           },
           T(label, { tw: `text-[13px] font-semibold text-[${c.ink}]` }),
         ),
@@ -208,14 +242,13 @@ export function setup(options: {
   return h(
     "Column",
     { tw: "flex-1 min-h-0 items-center justify-center gap-2 px-8 py-6" },
-    Icon(options.icon, 24, "textMuted"),
+    Icon(options.icon, 24, palette().accent),
     T(options.title, { tw: "text-[14px] font-semibold text-center" }),
     T(options.body, { tw: "text-[12px] text-textMuted text-center leading-snug" }),
     options.action
-      ? h("Button", {
-          text: options.action.label,
-          onClick: options.action.onClick,
-          tw: "mt-2 px-3 " + actionStyle(true),
+      ? actionButton(options.action.label, options.action.onClick, {
+          icon: "external",
+          primary: true,
         })
       : null,
   );

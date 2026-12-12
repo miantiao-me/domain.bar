@@ -24,73 +24,69 @@ function widget(m: DomainModel, family: Family, watches: Watch[]): VNode {
     );
   if (!watches.length)
     return wNote(header, m.label("暂无即将到期的域名", "No upcoming expirations"));
-  if (family === "small") {
-    const next = watches[0]!;
-    const days = daysLeft(next)!;
-    return h(
-      "Column",
-      { gap: 4 },
-      header,
-      h("Spacer"),
-      wText(m.label("最近到期", "Expires next"), { fontSize: 11, color: "secondary" }),
-      wText(next.domain, { fontSize: 15, fontWeight: 700, maxLines: 2 }),
-      h(
-        "Row",
-        { gap: 3, alignItems: "end" },
-        wText(days === 0 ? "< 1" : String(days), {
-          fontSize: 24,
-          fontWeight: 700,
-          color: days <= 30 ? c.accent : "primary",
-        }),
-        wText(m.label("天", days === 1 ? "day" : "days"), {
-          fontSize: 11,
-          color: "secondary",
-        }),
-      ),
-    );
-  }
-  const count = family === "large" ? 9 : 4;
+  const square = family === "small";
+  const large = family === "large";
+  const next = watches[0]!;
+  const days = daysLeft(next)!;
+  const name = (domain: string) =>
+    domain.length > 22 ? domain.slice(0, 10) + "…" + domain.slice(-11) : domain;
+  const remaining = (n: number) =>
+    n === 0 ? m.label("不足 1 天", "< 1 day") : m.label(`${n} 天`, n === 1 ? "1 day" : `${n} days`);
+  const watchCount = wText(
+    m.label(
+      `${m.watch.length}${m.nextCursor ? "+" : ""} 个关注`,
+      `${m.watch.length}${m.nextCursor ? "+" : ""} watched`,
+    ),
+    { fontSize: 11, color: "secondary" },
+  );
+  const number = wText(remaining(days), {
+    fontSize: days > 999 ? 19 : 25,
+    fontWeight: 600,
+    color: days <= 30 ? c.urgent : c.accent,
+  });
+  const label = wText(m.label("最近到期", "Expires next"), { fontSize: 11, color: "secondary" });
+  const domain = wText(name(next.domain), {
+    fontSize: square ? 12 : 13,
+    fontWeight: 600,
+    maxLines: square ? 2 : 1,
+  });
+  if (square) return h("Column", { gap: 5 }, header, h("Spacer"), label, number, domain);
   return h(
     "Column",
-    { gap: family === "large" ? 15 : 7 },
-    wHeader(
-      MARK,
-      "Domain.Pizza",
-      wText(m.label("即将到期", "Expiring soon"), { fontSize: 11, color: "secondary" }),
-      c.accent,
+    { gap: large ? 8 : 4 },
+    wHeader(MARK, "Domain.Pizza", watchCount, c.accent),
+    watches.length === 1 ? h("Spacer") : null,
+    h(
+      "Row",
+      { gap: 8, alignItems: "center" },
+      h("Column", { gap: 2, width: 124 }, label, number),
+      h(
+        "Column",
+        { gap: 3 },
+        domain,
+        wText(dateLabel(next.expiresAt!, m.lang), { fontSize: 11, color: "secondary" }),
+      ),
     ),
-    family === "medium" ? h("Spacer") : null,
-    ...watches.slice(0, count).map((item) => {
+    large && watches.length > 1 ? h("Divider") : null,
+    ...watches.slice(1, large ? 9 : 4).map((item) => {
       const days = daysLeft(item)!;
       return h(
         "Row",
-        { gap: 8, alignItems: "center" },
-        wText(item.domain, {
-          fontSize: family === "large" ? 14 : 12,
-          fontWeight: 500,
-          maxLines: 1,
-        }),
+        { gap: 6, alignItems: "center" },
+        wText(name(item.domain), { fontSize: 12, fontWeight: 500 }),
         h("Spacer"),
-        wText(dateLabel(item.expiresAt!, m.lang), {
-          fontSize: 11,
-          color: "secondary",
-        }),
-        wText(days === 0 ? m.label("不足 1 天", "< 1d") : m.label(`${days} 天`, `${days}d`), {
-          fontSize: 12,
-          fontWeight: 600,
-          color: days <= 30 ? c.accent : "primary",
-        }),
+        wText(dateLabel(item.expiresAt!, m.lang), { fontSize: 11, color: "secondary" }),
+        h(
+          "Column",
+          { width: 68 },
+          wText(remaining(days), {
+            fontSize: 11,
+            textAlign: "end",
+            color: days <= 30 ? c.urgent : "primary",
+          }),
+        ),
       );
     }),
-    m.nextCursor
-      ? wText(
-          m.label(
-            `仅含已加载的前 ${m.watch.length} 个关注`,
-            `First ${m.watch.length} watches only`,
-          ),
-          { fontSize: 10, color: "secondary" },
-        )
-      : null,
     h("Spacer"),
   );
 }

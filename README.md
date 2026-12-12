@@ -8,7 +8,7 @@ See which domains need renewing from your menu bar or desktop. Paste a domain or
 
 | Watched domains                                                                                                                                                                                                           | Large widget                                                                                                                                                                                           |
 | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-panel-dark.webp"><img src="docs/en-panel-light.webp" alt="Watch list sorted by expiry with three domains due within 30 days" width="440"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-widget-dark.webp"><img src="docs/en-widget-light.webp" alt="Upcoming expiration dates and days remaining" width="360"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-panel-dark.webp"><img src="docs/en-panel-light.webp" alt="Watch list sorted by expiry with three domains due within 30 days" width="400"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/en-widget-dark.webp"><img src="docs/en-widget-light.webp" alt="Upcoming expiration dates and days remaining" width="360"></picture> |
 
 ## Connect your account
 
@@ -19,6 +19,8 @@ See which domains need renewing from your menu bar or desktop. Paste a domain or
 Your watch list and credit balance refresh hourly for free. Add or remove watches on [Domain.Pizza](https://domain.pizza/). The dashboard highlights overdue domains and those due within 30 days. The widget shows upcoming expirations from the loaded list. Choose **Load more** to include the next page.
 
 ## Look up a domain
+
+The dashboard opens as a dialog. Select a URL or share one with **Inspect domain** to preview its hostname where supported. Drag a domain from the list or preview to another app. On GNOME Wayland, choose the flyout if dialogs are unavailable.
 
 Type to filter loaded watches and recent lookups. Use ↑ and ↓ to select a match, then press **Enter**. You can also paste a URL such as `https://example.com/pricing` and press **Enter** to preview `example.com`.
 

@@ -33,7 +33,29 @@ export function createDashboard() {
         widget: widgetView(model),
       };
     },
-    async event(name: string, payload?: { type?: string }) {
+    async event(
+      name: string,
+      payload?: {
+        type?: string;
+        id?: string;
+        inputs?: Env["inputs"];
+        text?: string;
+        truncated?: boolean;
+        items?: { url?: string }[];
+      },
+    ) {
+      if (
+        (name === "selection-action" || name === "share-action") &&
+        payload?.id === "preview-domain"
+      ) {
+        configure({ inputs: payload.inputs ?? {} });
+        const url = name === "selection-action" ? payload.text : payload.items?.[0]?.url;
+        if (!url || payload.truncated || model.busy) return;
+        model.home();
+        model.preview(url);
+        if (name === "share-action") await $metrix.panel.open();
+        return;
+      }
       if (name !== "lifecycle") return;
       if (payload?.type === "start") await initLanguage();
       if (payload?.type === "stop") model.stop();

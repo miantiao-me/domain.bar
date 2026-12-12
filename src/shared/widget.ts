@@ -5,7 +5,12 @@ import { h, type VNode } from "./kit.ts";
 
 export type Family = "small" | "medium" | "large";
 export function widgets(build: (family: Family) => VNode): Record<Family, VNode> {
-  return { small: build("small"), medium: build("medium"), large: build("large") };
+  const windows = $metrix.platform === "windows";
+  return {
+    small: build(windows ? "medium" : "small"),
+    medium: build(windows ? "small" : "medium"),
+    large: build("large"),
+  };
 }
 
 export function wText(text: string, props: Record<string, unknown> = {}): VNode {

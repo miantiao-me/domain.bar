@@ -3,7 +3,8 @@ import {
   h,
   segments,
   palette,
-  actionStyle,
+  actionButton,
+  Icon,
   iconButton,
   panel,
   section,
@@ -36,11 +37,14 @@ function status(m: DomainModel): Status {
 function queryButton(m: DomainModel, kind: Tab, cached: boolean): VNode {
   const cost = m.cost;
   if (cost === undefined || !m.credits)
-    return h("Button", {
-      tw: actionStyle(false),
-      text: m.label("刷新积分与费用", "Refresh credits and fees"),
-      onClick: () => void m.refreshCredits(),
-    });
+    return actionButton(
+      m.label("刷新积分与费用", "Refresh credits and fees"),
+      () => void m.refreshCredits(),
+      {
+        icon: "refresh",
+        disabled: m.creditBusy || m.busy,
+      },
+    );
   const low = m.credits.availablePoints < cost;
   const name = low
     ? m.label("积分不足", "Insufficient credits")
@@ -49,15 +53,18 @@ function queryButton(m: DomainModel, kind: Tab, cached: boolean): VNode {
       : m.label("查询", "Query");
   const key = m.queryKey;
   const balance = m.credits;
-  return h("PrimaryButton", {
-    key: `query-${kind}`,
-    text: `${name} · ${cost} ${m.label("积分", cost === 1 ? "credit" : "credits")}`,
-    tw: "w-full " + actionStyle(!low),
-    disabled: m.busy || low,
-    onClick: () => {
+  return actionButton(
+    `${name} · ${cost} ${m.label("积分", cost === 1 ? "credit" : "credits")}`,
+    () => {
       if (m.credits === balance) m.confirmQuery(key, cost);
     },
-  });
+    {
+      key: `query-${kind}`,
+      icon: cached ? "refresh" : "search",
+      primary: !low,
+      disabled: m.busy || low,
+    },
+  );
 }
 
 function fact(m: DomainModel, name: string, value: string | undefined, copy = false): VNode {
@@ -66,7 +73,7 @@ function fact(m: DomainModel, name: string, value: string | undefined, copy = fa
     { tw: `h-10 gap-3 items-center min-w-0 border-b border-[${palette().line}]` },
     T(name, { tw: `w-[82px] shrink-0 text-[13px] text-[${palette().muted}]` }),
     T(value || "—", {
-      ...(value ? { tooltip: value } : {}),
+      ...(value && value.length > 30 ? { tooltip: value } : {}),
       tw: "flex-1 min-w-0 text-[14px] text-right truncate font-medium",
     }),
     copy && value
@@ -98,17 +105,52 @@ function whois(m: DomainModel): Child[] {
 
 function dns(m: DomainModel): Child[] {
   const result = m.dns;
+  const c = palette();
+  const label = m.label("记录类型", "Record type");
   return [
     h(
       "Row",
       { tw: "py-2 items-center gap-2 justify-between" },
-      T(m.label("记录类型", "Record type"), { tw: "text-[14px]" }),
-      h("Select", {
-        tw: actionStyle(false) + " px-3",
-        value: m.dnsType,
-        options: DNS_TYPES,
-        onChange: (value: string) => m.setDnsType(value),
-      }),
+      T(label, { tw: "text-[14px]" }),
+      h(
+        "SelectBase",
+        {
+          key: "dns-type",
+          label,
+          value: m.dnsType,
+          onChange: (value: string) => m.setDnsType(value),
+        },
+        h(
+          "Part",
+          {
+            name: "trigger",
+            focusRingColor: c.accent,
+            tw: `flex-row items-center justify-between w-[116px] h-8 px-3 rounded-lg bg-[${c.field}] cursor-pointer hover:bg-[${c.line}] active:opacity-80`,
+          },
+          T(m.dnsType, { tw: `text-[13px] font-semibold text-[${c.ink}]` }),
+          Icon("down", 15, c.accent),
+        ),
+        h(
+          "Part",
+          {
+            name: "popup",
+            tw: `mt-1 w-[116px] p-1 rounded-[10px] bg-[${c.surface}] border border-[${c.line}] shadow-md`,
+          },
+          DNS_TYPES.map((value) =>
+            h(
+              "Part",
+              {
+                name: "item",
+                value,
+                label: value,
+                tw: `flex-row items-center justify-between h-[26px] px-2 rounded-md cursor-pointer highlighted:bg-[${c.field}] active:bg-[${c.line}]`,
+              },
+              T(value, { tw: `text-[13px] text-[${c.ink}]` }),
+              value === m.dnsType ? Icon("check", 14, c.accent) : null,
+            ),
+          ),
+        ),
+      ),
     ),
     ...(result
       ? result.probes.flatMap((probe) => [
@@ -181,7 +223,8 @@ function domainView(m: DomainModel): Child[] {
         "Column",
         { tw: "flex-1 min-w-0 gap-0.5" },
         T(m.whois?.unicodeDomain || m.domain, {
-          tooltip: m.domain,
+          ...(m.domain.length > 32 ? { tooltip: m.domain } : {}),
+          dragData: { text: m.domain },
           tw: "text-[17px] font-semibold truncate",
         }),
         T(
@@ -221,23 +264,9 @@ function domainView(m: DomainModel): Child[] {
   ];
 }
 
-function detailHeight(m: DomainModel): number {
-  if (!m.result) return m.tab === "dns" ? 306 : 276;
-  if (m.tab === "prices") return 424;
-  if (m.tab === "dns") {
-    const content =
-      m.dns?.probes.reduce((height, p) => height + 32 + 40 * Math.max(1, p.records.length), 0) ?? 0;
-    return Math.min(560, 320 + content);
-  }
-  const w = m.whois;
-  const rows = 2 + [w?.createdAt, w?.updatedAt, w?.statuses?.length].filter(Boolean).length;
-  const servers = w?.nameservers?.length ?? 0;
-  return Math.min(560, 260 + 40 * (rows + servers) + (servers ? 32 : 0));
-}
-
 export function view(m: DomainModel): VNode {
   if (!m.connected)
-    return panel(440, 300, [
+    return panel(400, 300, [
       topbar("Domain.Pizza", { text: "" }),
       setup({
         icon: "link",
@@ -253,9 +282,11 @@ export function view(m: DomainModel): VNode {
       }),
     ]);
   if (!m.domain) return homeView(m);
-  return panel(440, detailHeight(m), [
+  return panel(400, 466, [
     topbar("Domain.Pizza", status(m), () => $metrix.openURL("https://domain.pizza")),
-    m.busy ? h("Progress", { value: -1, height: 2 }) : null,
+    m.busy
+      ? h("Progress", { value: -1, height: 2, textColor: palette().accent })
+      : h("Box", { height: 2 }),
     ...domainView(m),
   ]);
 }

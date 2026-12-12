@@ -1,6 +1,10 @@
 export const ICON_NAMES = {
+  down: "ri:arrow-down-s-line",
+  check: "ri:check-line",
+  external: "ri:external-link-line",
   globe: "ri:global-line",
   search: "ri:search-line",
+  refresh: "ri:refresh-line",
   clock: "ri:time-line",
   back: "ri:arrow-left-line",
   link: "ri:link",

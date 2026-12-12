@@ -54,6 +54,9 @@ export class DomainModel {
   get busy() {
     return !!this.pending;
   }
+  get creditBusy() {
+    return !!this.creditRequest;
+  }
   get watchBusy() {
     return !!this.watchRequest;
   }
@@ -134,9 +137,9 @@ export class DomainModel {
     this.error = "";
     $metrix.invalidate();
   }
-  preview(): void {
+  preview(input = this.input): void {
     try {
-      this.select(normalizeDomain(this.input, true));
+      this.select(normalizeDomain(input, true));
     } catch {
       this.error = this.label("请输入有效域名或网址", "Enter a valid domain or URL");
       $metrix.invalidate();
@@ -147,11 +150,11 @@ export class DomainModel {
     this.error = "";
     $metrix.invalidate();
   }
-  select(domain: string): void {
+  select(domain: string, tab: Tab = "whois"): void {
     this.highlighted = "";
     this.input = domain;
     this.domain = domain;
-    this.tab = domain.includes("_") ? "dns" : "whois";
+    this.tab = domain.includes("_") ? "dns" : tab;
     this.error = "";
     $metrix.invalidate();
   }
@@ -210,6 +213,7 @@ export class DomainModel {
         $metrix.invalidate();
       });
     this.creditRequest = { controller, job };
+    $metrix.invalidate();
     return job;
   }
   confirmQuery(key: string, cost: number) {

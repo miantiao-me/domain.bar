@@ -8,7 +8,7 @@
 
 | 关注的域名                                                                                                                                                                                                           | 大号小组件                                                                                                                                                                                       |
 | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-panel-dark.webp"><img src="docs/zh-CN-panel-light.webp" alt="按到期日排列的关注列表，突出显示 30 天内到期的三个域名" width="440"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-widget-dark.webp"><img src="docs/zh-CN-widget-light.webp" alt="即将到期的域名、到期日和剩余天数" width="360"></picture> |
+| <picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-panel-dark.webp"><img src="docs/zh-CN-panel-light.webp" alt="按到期日排列的关注列表，突出显示 30 天内到期的三个域名" width="400"></picture> | <picture><source media="(prefers-color-scheme: dark)" srcset="docs/zh-CN-widget-dark.webp"><img src="docs/zh-CN-widget-light.webp" alt="即将到期的域名、到期日和剩余天数" width="360"></picture> |
 
 ## 连接账号
 
@@ -19,6 +19,8 @@
 看板每小时免费刷新关注列表和积分余额。请在 [Domain.Pizza](https://domain.pizza/) 添加或取消关注。列表会突出显示已到期和 30 天内到期的域名。小组件显示已加载列表中即将到期的域名。想查看更多域名，请在面板里点击**加载更多**。
 
 ## 查询域名
+
+默认以对话框打开。在支持的系统上，选中或分享网址后选择**查看域名**即可预览主机名。可从列表或预览页拖出域名。GNOME Wayland 下如无法使用对话框，可切换至看板模式。
 
 输入关键词筛选已加载的关注和最近查询，用 ↑ ↓ 选择，按**回车**打开。也可以直接粘贴 `https://example.com/pricing`，按回车预览 `example.com`。
 
