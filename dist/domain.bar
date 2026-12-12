@@ -1,0 +1,1081 @@
+<bar protocol-version="0" id="domain" title="Domain.Pizza" version="0.2.0" description="Domain lookup, DNS, prices and watches" icon="ri:link" category="utilities" refresh="1h" material="glass" open-mode="flyout" widget="true" homepage="https://github.com/miantiao-me/domain.bar" license="Apache-2.0">
+  <locale lang="zh-Hans" description="查询域名、DNS 和价格，查看关注列表" />
+  <permissions>
+    <network origin="https://domain.pizza" />
+  </permissions>
+  <inputs>
+    <input name="lang" type="select" label="Language" default="auto">
+      <locale lang="zh-Hans" label="语言" />
+      <option value="auto" label="Follow Metrix.Bar"><locale lang="zh-Hans" label="跟随 Metrix.Bar" /></option>
+      <option value="en" label="English" />
+      <option value="zh" label="简体中文" />
+    </input>
+    <input name="token" type="secret" label="API Key" help="Create a read API key; lookups may cost credits" required="true">
+      <locale lang="zh-Hans" help="在 Domain.Pizza 创建 read 权限的 Key；部分查询消耗积分" />
+    </input>
+  </inputs>
+  <docs><![CDATA[Domain.Pizza
+
+Use a read API key. WHOIS, regional DNS and price queries run only on explicit action; reopening or switching tabs never repeats a paid lookup. Watches are read-only, sorted by expiry, refreshed hourly for free and available as a system widget. Zero prices remain unknown.]]>
+    <locale lang="zh-Hans"><![CDATA[填入 read API Key 后，可查询域名 WHOIS、区域 DNS 与注册/续费/转移报价，按到期时间浏览关注列表，并可在系统小组件中查看即将到期的域名。
+付费查询仅在点击查询时执行；切页和打开面板不会自动扣费。重复查询可使用缓存，重新查询会按实时费率扣费。报价为零显示未知，关注列表只读。Key 只保存在宿主 secret。]]></locale>
+  </docs>
+  <script apis="app crypto intl shell clipboard localStorage match-media"><![CDATA[// src/shared/lang.ts
+var appLanguage = "en";
+async function initLanguage() {
+	if (await $metrix.caniuse?.("app.locale")) {
+		const locale = await $metrix.system("app.locale");
+		appLanguage = /^zh(?:$|-(?:hans|cn|sg)(?:-|$))/i.test(locale) ? "zh" : "en";
+	}
+}
+function langOf(env) {
+	const language = env.inputs.lang;
+	return language === "zh" || language === "en" ? language : appLanguage;
+}
+function t(lang, zh, en) {
+	return lang === "zh" ? zh : en;
+}
+// src/shared/http.ts
+async function fetchWithTimeout(url, init = {}, timeoutMs = 12e3) {
+	init.signal?.throwIfAborted();
+	const controller = new AbortController();
+	const signal = init.signal ? AbortSignal.any([init.signal, controller.signal]) : controller.signal;
+	const timer = setTimeout(() => controller.abort(), timeoutMs);
+	try {
+		const response = await fetch(url, {
+			...init,
+			signal
+		});
+		const body = await response.arrayBuffer();
+		return new Response(body.byteLength ? body : null, {
+			status: response.status,
+			statusText: response.statusText,
+			headers: response.headers
+		});
+	} finally {
+		clearTimeout(timer);
+	}
+}
+// src/shared/service.ts
+var ServiceError = class extends Error {
+	status;
+	retryAt;
+	constructor(message, status, retryAt = 0) {
+		super(message);
+		this.status = status;
+		this.retryAt = retryAt;
+	}
+};
+function retryAt(value) {
+	if (!value) return 0;
+	const delay = Number(value);
+	return Number.isFinite(delay) && delay >= 0 ? Date.now() + delay * 1e3 : Date.parse(value) || 0;
+}
+async function request(url, init = {}, lang = "zh") {
+	const response = await fetchWithTimeout(url, {
+		...init,
+		redirect: "error"
+	}).catch(() => {
+		init.signal?.throwIfAborted();
+		throw new Error(t(lang, "无法连接 Domain.Pizza，请稍后重试", "Could not reach Domain.Pizza. Try again."));
+	});
+	if (!response.ok) throw new ServiceError(`${t(lang, ...{
+		400: ["请求无效，请检查输入", "Invalid input"],
+		401: ["凭据失效，请检查设置", "Credentials are invalid"],
+		402: ["积分不足", "Insufficient credits"],
+		403: ["没有访问权限", "Access denied"],
+		404: ["内容已不可用", "Content is unavailable"],
+		429: ["请求频繁，请稍后重试", "Rate limited; try later"],
+		503: ["服务暂不可用", "Service temporarily unavailable"]
+	}[response.status] ?? ["请求失败", "Request failed"])} (${response.status})`, response.status, retryAt(response.headers.get("Retry-After")));
+	return response;
+}
+async function jsonRequest(url, init = {}, lang = "zh") {
+	const response = await request(url, init, lang);
+	try {
+		return await response.json();
+	} catch {
+		throw new Error(t(lang, "服务返回了无效数据", "Invalid service response"));
+	}
+}
+async function copyText(value, lang) {
+	try {
+		await navigator.clipboard.writeText(value);
+		$metrix.toast(t(lang, "已复制", "Copied"));
+	} catch {
+		$metrix.toast(t(lang, "复制失败，请重试", "Copy failed; try again"));
+	}
+}
+// src/api.ts
+var DNS_TYPES = [
+	"A",
+	"AAAA",
+	"CNAME",
+	"MX",
+	"TXT",
+	"NS",
+	"SOA",
+	"CAA",
+	"SRV"
+];
+function api(token, path, lang, signal) {
+	return jsonRequest(`https://domain.pizza/api/v1${path}`, {
+		headers: { Authorization: `Bearer ${token}` },
+		signal
+	}, lang);
+}
+async function fetchAnswer(token, kind, domain, dnsType, lang, signal) {
+	const path = `/${kind}/${encodeURIComponent(domain)}`;
+	const invalid = () => new Error(t(lang, "查询结果与请求不符", "Unexpected lookup result"));
+	const matches = (value) => typeof value === "string" && value.toLowerCase() === domain;
+	switch (kind) {
+		case "whois": {
+			const data = await api(token, path, lang, signal);
+			if (!matches(data?.domain) || [data.nameservers, data.statuses].some((list) => list != null && (!Array.isArray(list) || list.some((item) => typeof item !== "string")))) throw invalid();
+			return {
+				kind,
+				data
+			};
+		}
+		case "dns": {
+			const data = await api(token, path + "?type=" + encodeURIComponent(dnsType), lang, signal);
+			if (!matches(data?.hostname) || data.type !== dnsType || !Array.isArray(data.probes) || data.probes.some((probe) => !Array.isArray(probe?.records) || typeof probe.regionHint !== "string" || probe.records.some((record) => typeof record?.value !== "string"))) throw invalid();
+			return {
+				kind,
+				data
+			};
+		}
+		case "prices": {
+			const data = await api(token, path, lang, signal);
+			if (data?.quote !== null && !matches(data?.quote?.domain)) throw invalid();
+			return {
+				kind,
+				data
+			};
+		}
+	}
+}
+// src/shared/storage.ts
+function readJSON(key, fallback) {
+	try {
+		const raw = localStorage.getItem(key);
+		return raw ? JSON.parse(raw) ?? fallback : fallback;
+	} catch {
+		return fallback;
+	}
+}
+function writeJSON(key, value) {
+	try {
+		localStorage.setItem(key, JSON.stringify(value));
+		return true;
+	} catch {
+		return false;
+	}
+}
+// src/cache.ts
+var RECENT = "domain:recent:v1";
+var LAST = "domain:last:v1";
+function queryKey(kind, domain, dnsType) {
+	return kind + ":" + domain + (kind === "dns" ? ":" + dnsType : "");
+}
+var QueryCache = class {
+	results = /* @__PURE__ */ new Map();
+	storageKey = "";
+	last;
+	recent = [];
+	ready;
+	constructor(token = "", previous = Promise.resolve()) {
+		this.ready = token ? previous.then(() => this.restore(token)) : previous;
+	}
+	async restore(token) {
+		try {
+			const fingerprint = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
+			this.storageKey = "domain:history:v2:" + Buffer.from(fingerprint).toString("hex");
+			let saved = readJSON(this.storageKey, null);
+			if (!saved) {
+				saved = {
+					recent: readJSON(RECENT, []),
+					last: readJSON(LAST, void 0)
+				};
+				if (saved.recent.length || saved.last) {
+					if (!writeJSON(this.storageKey, saved)) return;
+					localStorage.removeItem(RECENT);
+					localStorage.removeItem(LAST);
+				}
+			}
+			this.recent = saved.recent.filter((domain) => typeof domain === "string").slice(0, 10);
+			this.last = saved.last;
+			if (this.last?.domain) this.results.set("whois:" + this.last.domain, {
+				kind: "whois",
+				data: this.last,
+				at: Date.parse(this.last.queriedAt)
+			});
+		} catch {
+			this.storageKey = "";
+		}
+	}
+	get(key) {
+		return this.results.get(key);
+	}
+	save(key, domain, answer) {
+		this.results.set(key, {
+			...answer,
+			at: Date.now()
+		});
+		this.recent = [domain, ...this.recent.filter((item) => item !== domain)].slice(0, 10);
+		if (answer.kind === "whois") this.last = answer.data;
+		if (this.storageKey) writeJSON(this.storageKey, {
+			recent: this.recent,
+			last: this.last
+		});
+	}
+};
+// src/domain.ts
+function normalizeDomain(input, dns = false) {
+	const value = input.trim();
+	const url = new URL(value.includes("://") ? value : `https://${value}`);
+	const domain = url.hostname.toLowerCase().replace(/\.$/, "");
+	const labelPattern = dns ? /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?$/ : /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+	if (!/^https?:$/.test(url.protocol) || !domain.includes(".") || domain.length > 253 || /^[\d.]+$/.test(domain) || domain.includes(":") || domain.split(".").some((label) => !labelPattern.test(label))) throw new Error("Invalid domain");
+	return domain;
+}
+function priceText(amount) {
+	const cents = amount?.usdCents;
+	if (cents == null || !Number.isSafeInteger(cents) || cents <= 0) return "—";
+	const digits = String(cents).padStart(3, "0");
+	return "$" + digits.slice(0, -2) + "." + digits.slice(-2);
+}
+function byExpiry(items) {
+	return items.toSorted((a, b) => (a.expiresAt ?? Infinity) - (b.expiresAt ?? Infinity));
+}
+// src/state.ts
+var DomainModel = class {
+	lang = "en";
+	label = (zh, en) => t(this.lang, zh, en);
+	token = "";
+	input = "";
+	highlighted = "";
+	domain = "";
+	tab = "whois";
+	dnsType = "A";
+	credits = null;
+	error = "";
+	watch = [];
+	watchSearch = "";
+	nextCursor = null;
+	watchUpdatedAt = 0;
+	cache = new QueryCache();
+	pending;
+	watchRequest;
+	creditRequest;
+	blockedUntil = 0;
+	watchQuery = "";
+	configure(token, lang) {
+		this.lang = lang;
+		if (token === this.token) return;
+		this.stop();
+		this.token = token;
+		const cache = new QueryCache(token, this.cache.ready);
+		this.cache = cache;
+		cache.ready.then(() => {
+			if (cache === this.cache && cache.recent.length) $metrix.invalidate();
+		});
+		this.credits = null;
+		this.watch = [];
+		this.nextCursor = null;
+		this.watchUpdatedAt = 0;
+		this.watchQuery = this.watchSearch = "";
+		this.dnsType = "A";
+		this.tab = "whois";
+		this.blockedUntil = 0;
+		this.resetNavigation();
+	}
+	get connected() {
+		return !!this.token;
+	}
+	get busy() {
+		return !!this.pending;
+	}
+	get watchBusy() {
+		return !!this.watchRequest;
+	}
+	get recent() {
+		return this.cache.recent;
+	}
+	get queryKey() {
+		return queryKey(this.tab, this.domain, this.dnsType);
+	}
+	get queriedAt() {
+		return this.cache.get(this.queryKey)?.at;
+	}
+	get result() {
+		return this.cache.get(this.queryKey)?.data;
+	}
+	get whois() {
+		const entry = this.cache.get(queryKey("whois", this.domain, this.dnsType));
+		return entry?.kind === "whois" ? entry.data : void 0;
+	}
+	get dns() {
+		const entry = this.cache.get(queryKey("dns", this.domain, this.dnsType));
+		return entry?.kind === "dns" ? entry.data : void 0;
+	}
+	get prices() {
+		const entry = this.cache.get(queryKey("prices", this.domain, this.dnsType));
+		return entry?.kind === "prices" ? entry.data : void 0;
+	}
+	get cost() {
+		const credits = this.credits;
+		if (!credits || !Number.isFinite(credits.availablePoints)) return;
+		const cost = credits.costs?.[this.tab === "prices" ? "domainPrice" : this.tab];
+		return Number.isSafeInteger(cost) && cost >= 0 ? cost : void 0;
+	}
+	async refresh() {
+		await Promise.all([
+			this.cache.ready,
+			this.refreshCredits(),
+			this.loadWatch()
+		]);
+	}
+	get commands() {
+		const filter = this.input.trim().toLowerCase();
+		const matches = (domain) => domain.toLowerCase().includes(filter);
+		const watches = byExpiry(this.watch.filter((item) => matches(item.domain)));
+		const recent = this.recent.filter((domain) => matches(domain) && !watches.some((item) => item.domain === domain));
+		const options = [...watches.map((w) => w.domain), ...recent];
+		return {
+			filter,
+			watches,
+			recent,
+			options,
+			selected: options.includes(this.highlighted) ? this.highlighted : filter.includes(".") || filter.includes("://") ? "" : options[0] ?? ""
+		};
+	}
+	filter(value) {
+		this.input = value;
+		this.highlighted = this.error = "";
+		$metrix.invalidate();
+	}
+	move(step) {
+		const { options, selected } = this.commands;
+		if (!options.length) return;
+		const index = options.indexOf(selected);
+		const start = index < 0 && step === -1 ? 0 : index;
+		this.highlighted = options[(start + step + options.length) % options.length];
+		$metrix.invalidate();
+	}
+	submit() {
+		const { selected } = this.commands;
+		if (selected) this.select(selected);
+		else this.preview();
+	}
+	setDnsType(value) {
+		this.dnsType = value;
+		this.error = "";
+		$metrix.invalidate();
+	}
+	preview() {
+		try {
+			this.select(normalizeDomain(this.input, true));
+		} catch {
+			this.error = this.label("请输入有效域名或网址", "Enter a valid domain or URL");
+			$metrix.invalidate();
+		}
+	}
+	setTab(tab) {
+		this.tab = tab;
+		this.error = "";
+		$metrix.invalidate();
+	}
+	select(domain) {
+		this.highlighted = "";
+		this.input = domain;
+		this.domain = domain;
+		this.tab = domain.includes("_") ? "dns" : "whois";
+		this.error = "";
+		$metrix.invalidate();
+	}
+	home() {
+		this.resetNavigation();
+		$metrix.invalidate();
+	}
+	resetNavigation() {
+		this.domain = "";
+		this.highlighted = "";
+		this.input = "";
+		this.error = "";
+	}
+	stop() {
+		this.pending?.controller.abort();
+		this.pending = void 0;
+		this.watchRequest?.abort();
+		this.watchRequest = void 0;
+		this.cancelCredits();
+	}
+	cancelCredits() {
+		this.creditRequest?.controller.abort();
+		this.creditRequest = void 0;
+	}
+	failure(error, visible = true) {
+		if (error instanceof ServiceError && error.status === 429) this.blockedUntil = Math.max(this.blockedUntil, error.retryAt || Date.now() + 6e4);
+		if (visible) this.error = error instanceof Error ? error.message : this.label("请求失败", "Request failed");
+	}
+	refreshCredits() {
+		if (!this.token || this.busy || Date.now() < this.blockedUntil) return Promise.resolve();
+		if (this.creditRequest) return this.creditRequest.job;
+		this.error = "";
+		const controller = new AbortController();
+		const job = api(this.token, "/credits", this.lang, controller.signal).then((data) => {
+			if (controller.signal.aborted) return;
+			if (!Number.isFinite(data?.availablePoints) || !data.costs) {
+				this.credits = null;
+				throw new Error(this.label("暂时无法获取积分与费用", "Credits and fees unavailable"));
+			}
+			this.credits = data;
+		}).catch((error) => {
+			if (!controller.signal.aborted) this.failure(error);
+		}).finally(() => {
+			if (controller.signal.aborted) return;
+			this.creditRequest = void 0;
+			$metrix.invalidate();
+		});
+		this.creditRequest = {
+			controller,
+			job
+		};
+		return job;
+	}
+	confirmQuery(key, cost) {
+		if (this.busy || this.queryKey !== key || this.input !== this.domain || this.cost !== cost || !this.credits || this.credits.availablePoints < cost) return;
+		this.lookup(this.tab, true);
+	}
+	async lookup(kind, force = false) {
+		if (!this.token) return;
+		if (Date.now() < this.blockedUntil) {
+			this.error = this.label("请求频繁，请稍后重试", "Rate limited; try later");
+			$metrix.invalidate();
+			return;
+		}
+		let target;
+		try {
+			target = normalizeDomain(this.input, kind === "dns");
+		} catch {
+			this.error = this.label("请输入有效域名或网址", "Enter a valid domain or URL");
+			$metrix.invalidate();
+			return;
+		}
+		const key = queryKey(kind, target, this.dnsType);
+		this.domain = this.input = target;
+		this.tab = kind;
+		this.error = "";
+		if (this.pending?.key === key) {
+			$metrix.invalidate();
+			return;
+		}
+		this.pending?.controller.abort();
+		this.pending = void 0;
+		if (!force && this.cache.get(key)) {
+			$metrix.invalidate();
+			return;
+		}
+		this.cancelCredits();
+		const cost = this.cost;
+		const controller = new AbortController();
+		const { signal } = controller;
+		this.pending = {
+			key,
+			controller
+		};
+		$metrix.invalidate();
+		try {
+			const [answer] = await Promise.all([fetchAnswer(this.token, kind, target, this.dnsType, this.lang, signal), this.cache.ready]);
+			if (signal.aborted) return;
+			this.cache.save(key, target, answer);
+			if (this.credits && cost !== void 0) this.credits = {
+				...this.credits,
+				availablePoints: this.credits.availablePoints - cost
+			};
+		} catch (error) {
+			if (!signal.aborted) this.failure(error, this.queryKey === key);
+		} finally {
+			if (!signal.aborted) {
+				this.pending = void 0;
+				$metrix.invalidate();
+			}
+		}
+	}
+	async loadWatch(more = false) {
+		const query = this.watchSearch.trim();
+		const append = more && query === this.watchQuery;
+		if (!this.token || this.watchBusy || append && !this.nextCursor || Date.now() < this.blockedUntil) return;
+		const controller = new AbortController();
+		const { signal } = controller;
+		const search = new URLSearchParams({ limit: "20" });
+		if (query) search.set("query", query);
+		if (append && this.nextCursor) search.set("cursor", this.nextCursor);
+		this.watchRequest = controller;
+		this.error = "";
+		$metrix.invalidate();
+		try {
+			const data = await api(this.token, `/watch?${search.toString()}`, this.lang, signal);
+			if (signal.aborted || query !== this.watchSearch.trim()) return;
+			if (!Array.isArray(data?.items) || data.items.some((item) => typeof item?.domain !== "string")) throw new Error(this.label("关注列表格式无效", "Invalid watch list"));
+			this.watch = append ? [...this.watch, ...data.items] : data.items;
+			this.watchUpdatedAt = Date.now();
+			this.nextCursor = data.nextCursor;
+			this.watchQuery = query;
+		} catch (error) {
+			if (!signal.aborted) this.failure(error, query === this.watchSearch.trim());
+		} finally {
+			if (!signal.aborted) {
+				this.watchRequest = void 0;
+				$metrix.invalidate();
+			}
+		}
+	}
+};
+// src/shared/icons.ts
+var ICON_NAMES = {
+	globe: "ri:global-line",
+	search: "ri:search-line",
+	clock: "ri:time-line",
+	back: "ri:arrow-left-line",
+	link: "ri:link",
+	copy: "ri:file-copy-line"
+};
+var SVG_BODIES = { link: "<path fill=\"currentColor\" d=\"M18.364 15.536L16.95 14.12l1.414-1.414a5 5 0 0 0-7.071-7.071L9.878 7.05L8.464 5.636l1.414-1.414a7 7 0 0 1 9.9 9.9zm-2.829 2.828l-1.414 1.414a7 7 0 0 1-9.9-9.9l1.415-1.414L7.05 9.88l-1.414 1.414a5 5 0 0 0 7.07 7.071l1.415-1.414zm-.707-10.607l1.415 1.415l-7.072 7.07l-1.414-1.414z\"/>" };
+// src/shared/kit.ts
+function h(type, props, ...children) {
+	return {
+		type,
+		props: props ?? {},
+		children: children.flat().filter((child) => child !== null && child !== void 0 && child !== false)
+	};
+}
+function T(text, props = {}) {
+	return h("Text", {
+		text,
+		...props
+	});
+}
+var SVG_OPEN = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 24 24\" fill=\"currentColor\">";
+function iconSvg(name) {
+	return SVG_OPEN + SVG_BODIES[name] + "</svg>";
+}
+function Icon(name, size = 14, color) {
+	return h("Icon", {
+		name: ICON_NAMES[name],
+		width: size,
+		height: size,
+		...color ? { textColor: color } : {}
+	});
+}
+function iconButton(name, onClick, { tooltip }) {
+	return h("ButtonBase", {
+		width: 28,
+		height: 28,
+		center: true,
+		label: tooltip,
+		tooltip,
+		onClick,
+		tw: "rounded-lg shrink-0 focus-visible:bg-surfacePressed cursor-pointer hover:bg-surfaceHover active:bg-surfacePressed"
+	}, Icon(name, 14, "textMuted"));
+}
+var darkQuery;
+function prefersDark() {
+	if (darkQuery === void 0) {
+		const media = globalThis.matchMedia;
+		darkQuery = media ? media("(prefers-color-scheme: dark)") : null;
+		darkQuery?.addEventListener?.("change", () => $metrix.invalidate());
+	}
+	return darkQuery?.matches ?? false;
+}
+var light = {
+	paper: "#f6f6f8",
+	ink: "#19191c",
+	muted: "#60606b",
+	field: "#e6e6eb",
+	line: "#d9d9de",
+	accent: "#b92737",
+	onAccent: "#f6f6f8"
+};
+var dark = {
+	paper: "#141416",
+	ink: "#f5f5f7",
+	muted: "#a1a1aa",
+	field: "#29292e",
+	line: "#303034",
+	accent: "#ff6363",
+	onAccent: "#141416"
+};
+function palette() {
+	return prefersDark() ? dark : light;
+}
+function panel(width, height, children, inset = true) {
+	const c = palette();
+	return h("Column", {
+		preferredWidth: width,
+		preferredHeight: height,
+		safeArea: true,
+		material: {
+			type: "glass",
+			style: "clear",
+			tint: "surface",
+			interactive: false
+		},
+		tw: "size-full"
+	}, h("Themed", {
+		theme: prefersDark() ? "dark" : "light",
+		tw: `size-full bg-[${c.paper}] text-[${c.ink}] rounded-[12px] border border-[${c.line}] ${inset ? "p-4" : ""}`
+	}, ...children));
+}
+function topbar(title, status, open) {
+	const c = palette();
+	return h("Row", { tw: "items-center gap-3 h-[25px] shrink-0" }, open ? h("ButtonBase", {
+		label: title,
+		tooltip: "https://domain.pizza",
+		onClick: open,
+		tw: "cursor-pointer hover:opacity-80 focus-visible:bg-surfaceHover"
+	}, T(title, { tw: "text-[16px] font-bold" })) : T(title, { tw: "text-[16px] font-bold" }), T(status.text, {
+		tw: `flex-1 min-w-0 text-right truncate text-[12px] text-[${status.tone ? c.accent : c.muted}]`,
+		...status.tone === "warning" ? { tooltip: status.text } : {}
+	}));
+}
+function actionStyle(primary) {
+	const c = palette();
+	return `h-9 rounded-[8px] border-0 font-semibold text-[14px] bg-[${primary ? c.accent : c.field}] text-[${primary ? c.onAccent : c.ink}] hover:opacity-90 active:opacity-80 focus-visible:border-focus focus-visible:border`;
+}
+function segments(key, labels, value, onChange) {
+	const c = palette();
+	return h("SegmentedBase", {
+		key,
+		value,
+		onChange
+	}, h("Part", {
+		name: "track",
+		tw: `flex-row h-9 p-[3px] gap-[3px] rounded-[9px] bg-[${c.field}] flex-1`
+	}, labels.map((label, index) => h("Part", {
+		name: "segment",
+		index,
+		center: true,
+		tw: `flex-1 h-full rounded-[8px] cursor-pointer focus-visible:border focus-visible:border-focus ${index === value ? "bg-[" + c.paper + "] shadow-sm" : "hover:bg-[" + c.paper + "]/50"}`
+	}, T(label, { tw: `text-[13px] font-semibold text-[${c.ink}]` })))));
+}
+function section(title, trailing) {
+	return h("Row", { tw: "items-center pt-3 pb-1 shrink-0" }, T(title, { tw: "flex-1 text-[11px] font-medium text-textMuted" }), trailing ?? null);
+}
+function setup(options) {
+	return h("Column", { tw: "flex-1 min-h-0 items-center justify-center gap-2 px-8 py-6" }, Icon(options.icon, 24, "textMuted"), T(options.title, { tw: "text-[14px] font-semibold text-center" }), T(options.body, { tw: "text-[12px] text-textMuted text-center leading-snug" }), options.action ? h("Button", {
+		text: options.action.label,
+		onClick: options.action.onClick,
+		tw: "mt-2 px-3 " + actionStyle(true)
+	}) : null);
+}
+// src/shared/format.ts
+var DAY = 864e5;
+function daysLeft(item) {
+	return item.expiresAt ? Math.floor((item.expiresAt - Date.now()) / DAY) : null;
+}
+function ago(ts, lang) {
+	if (!ts) return t(lang, "从未", "never");
+	const seconds = Math.round((ts - Date.now()) / 1e3);
+	const abs = Math.abs(seconds);
+	const later = seconds > 0;
+	if (abs < 45) return t(lang, "刚刚", "just now");
+	const [value, zh, en] = abs < 3600 ? [
+		Math.round(abs / 60),
+		"分钟",
+		"min"
+	] : abs < 86400 ? [
+		Math.round(abs / 3600),
+		"小时",
+		"hr"
+	] : [
+		Math.round(abs / 86400),
+		"天",
+		"days"
+	];
+	return lang === "zh" ? `${value} ${zh}${later ? "后" : "前"}` : `${value} ${en} ${later ? "from now" : "ago"}`;
+}
+var MONTHS = [
+	"Jan",
+	"Feb",
+	"Mar",
+	"Apr",
+	"May",
+	"Jun",
+	"Jul",
+	"Aug",
+	"Sep",
+	"Oct",
+	"Nov",
+	"Dec"
+];
+function when(ts, lang) {
+	const date = new Date(ts);
+	const hm = `${String(date.getHours()).padStart(2, "0")}:${String(date.getMinutes()).padStart(2, "0")}`;
+	if (date.toDateString() === (/* @__PURE__ */ new Date()).toDateString()) return hm;
+	return t(lang, `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`, `${MONTHS[date.getMonth()]} ${date.getDate()}, ${hm}`);
+}
+function dateLabel(timestamp, lang) {
+	const date = new Date(timestamp);
+	const month = date.getUTCMonth();
+	const day = date.getUTCDate();
+	const year = date.getUTCFullYear();
+	const showYear = Math.abs(timestamp - Date.now()) > 365 * DAY;
+	return t(lang, `${showYear ? year + " 年 " : ""}${month + 1} 月 ${day} 日`, `${MONTHS[month]} ${day}${showYear ? ", " + year : ""}`);
+}
+// src/home.ts
+function expiryText(m, days) {
+	if (days < 0) return m.label("已到期", "Expired");
+	if (!days) return m.label("不足 1 天", "< 1 day");
+	return m.label(`剩 ${days} 天`, days === 1 ? "1 day left" : `${days} days left`);
+}
+function keycap(text) {
+	const c = palette();
+	return T(text, { tw: `text-[11px] font-mono font-medium rounded-[5px] px-[6px] py-[2px] bg-[${c.ink}]/10 text-[${c.muted}]` });
+}
+function command(m, item, selected, recent = false) {
+	const c = palette();
+	const days = daysLeft(item);
+	const urgent = days !== null && days <= 30;
+	const date = item.expiresAt ? dateLabel(item.expiresAt, m.lang) : m.label("到期日未知", "Expiry unknown");
+	return h("ButtonBase", {
+		key: (recent ? "recent-" : "") + item.domain,
+		label: item.domain,
+		tooltip: recent ? item.domain : item.domain + " · " + date,
+		...selected && m.highlighted ? { scrollIntoView: { block: "nearest" } } : {},
+		onClick: () => m.select(item.domain),
+		tw: `flex-row items-center gap-[10px] px-3 h-10 rounded-[8px] cursor-pointer ${selected ? "bg-[" + c.field + "]" : ""} hover:bg-[${c.field}] focus-visible:bg-[${c.field}] active:bg-[${c.line}]`
+	}, Icon(recent ? "clock" : "globe", 16, urgent ? c.accent : c.muted), T(item.domain, {
+		truncateMiddle: true,
+		tw: "flex-1 min-w-0 truncate text-[13px] font-medium"
+	}), !recent ? T(date, { tw: `text-[11px] font-normal tabular-nums text-[${c.muted}]` }) : null, days !== null ? T(expiryText(m, days), { tw: `min-w-[82px] text-right text-[12px] font-medium tabular-nums text-[${urgent ? c.accent : c.muted}]` }) : null);
+}
+function homeView(m) {
+	const c = palette();
+	const { filter, watches, recent, options, selected } = m.commands;
+	const submit = () => m.submit();
+	const caption = (value) => T(value, { tw: `px-3 h-7 pt-1.5 text-[11px] font-medium text-[${c.muted}]` });
+	const height = 84 + options.length * 40 + (recent.length ? 28 : 0) + (m.nextCursor ? 42 : 0) + 54;
+	return panel(440, Math.min(540, Math.max(224, height)), [
+		h("Row", { tw: `h-14 items-center gap-[10px] px-[18px] border-b border-[${c.line}] shrink-0` }, Icon("search", 19, c.accent), h("TextInput", {
+			key: "filter",
+			autoFocus: true,
+			value: m.input,
+			placeholder: m.label("筛选关注或输入域名…", "Filter watches or enter a domain…"),
+			placeholderColor: c.muted,
+			onChange: (value) => m.filter(value),
+			shortcuts: {
+				Down: () => m.move(1),
+				Up: () => m.move(-1)
+			},
+			onSubmit: submit,
+			tw: `flex-1 min-w-0 px-0 text-[15px] border-0 bg-transparent text-[${c.ink}]`
+		}), m.credits ? T(m.label(`${m.credits.availablePoints} 积分`, `${m.credits.availablePoints} credits`), { tw: `text-[11px] text-[${c.muted}] tabular-nums` }) : null),
+		h("Scroll", { tw: "flex-1 min-h-0" }, h("Column", { tw: "px-2 py-2" }, caption(m.label(`关注的域名 · ${watches.length}`, `Watched domains · ${watches.length}`)), ...watches.map((w) => command(m, w, w.domain === selected)), !options.length ? T(filter ? m.label("回车查看域名查询选项", "Press Enter to preview lookup options") : m.watchBusy ? m.label("正在加载…", "Loading…") : m.label("在 Domain.Pizza 添加关注", "Add watches on Domain.Pizza"), { tw: `text-[13px] px-3 py-2 text-[${c.muted}]` }) : null, m.nextCursor ? h("Button", {
+			text: m.label("加载更多", "Load more"),
+			disabled: m.watchBusy,
+			onClick: () => void m.loadWatch(true),
+			tw: actionStyle(false)
+		}) : null, recent.length ? caption(m.label("最近查询", "Recent lookups")) : null, ...recent.map((domain) => command(m, { domain }, domain === selected, true)))),
+		h("Row", { tw: `h-10 px-4 items-center gap-2 border-t border-[${c.line}] shrink-0` }, h("ButtonBase", {
+			label: "Domain.Pizza",
+			tooltip: "https://domain.pizza",
+			onClick: () => $metrix.openURL("https://domain.pizza"),
+			tw: "cursor-pointer flex-row items-center gap-1.5"
+		}, Icon("link", 14, c.accent), T("Domain.Pizza", { tw: "text-[12px] font-semibold" })), h("ButtonBase", {
+			label: m.label("刷新关注和积分", "Refresh watches and credits"),
+			tooltip: m.error || m.label("每小时免费刷新", "Refreshes hourly for free"),
+			disabled: m.watchBusy,
+			onClick: () => void m.refresh(),
+			tw: "flex-1 min-w-0 cursor-pointer flex-row justify-start"
+		}, T(m.error || m.busy ? m.error || m.label("查询中…", "Looking up…") : m.watchBusy ? m.label("刷新中…", "Refreshing…") : m.watchUpdatedAt ? when(m.watchUpdatedAt, m.lang) : m.label("刷新", "Refresh"), { tw: `truncate text-[11px] font-normal text-[${m.error ? c.accent : c.muted}]` })), options.length ? h("Row", { tw: "gap-1 items-center" }, keycap("↑"), keycap("↓")) : null, selected || filter ? h("ButtonBase", {
+			label: m.label("查看查询选项", "View lookup options"),
+			onClick: submit,
+			tw: "flex-row items-center gap-1.5 cursor-pointer"
+		}, T(m.label("打开", "Open"), { tw: "text-[12px] font-medium" }), keycap("↵")) : null)
+	], false);
+}
+// src/views.ts
+function status(m) {
+	if (m.error) return {
+		text: m.error,
+		tone: "warning"
+	};
+	if (m.busy) return {
+		text: m.label("查询中…", "Looking up…"),
+		tone: "accent"
+	};
+	return m.credits ? { text: m.label(`剩余 ${m.credits.availablePoints} 积分`, `${m.credits.availablePoints} credits left`) } : { text: m.label("域名注册、DNS 与报价", "Registration, DNS and prices") };
+}
+function queryButton(m, kind, cached) {
+	const cost = m.cost;
+	if (cost === void 0 || !m.credits) return h("Button", {
+		tw: actionStyle(false),
+		text: m.label("刷新积分与费用", "Refresh credits and fees"),
+		onClick: () => void m.refreshCredits()
+	});
+	const low = m.credits.availablePoints < cost;
+	const name = low ? m.label("积分不足", "Insufficient credits") : cached ? m.label("重新查询", "Query again") : m.label("查询", "Query");
+	const key = m.queryKey;
+	const balance = m.credits;
+	return h("PrimaryButton", {
+		key: `query-${kind}`,
+		text: `${name} · ${cost} ${m.label("积分", cost === 1 ? "credit" : "credits")}`,
+		tw: "w-full " + actionStyle(!low),
+		disabled: m.busy || low,
+		onClick: () => {
+			if (m.credits === balance) m.confirmQuery(key, cost);
+		}
+	});
+}
+function fact(m, name, value, copy = false) {
+	return h("Row", { tw: `h-10 gap-3 items-center min-w-0 border-b border-[${palette().line}]` }, T(name, { tw: `w-[82px] shrink-0 text-[13px] text-[${palette().muted}]` }), T(value || "—", {
+		...value ? { tooltip: value } : {},
+		tw: "flex-1 min-w-0 text-[14px] text-right truncate font-medium"
+	}), copy && value ? iconButton("copy", () => void copyText(value, m.lang), { tooltip: m.label("复制", "Copy") }) : null);
+}
+function hint(text) {
+	return T(text, { tw: `py-3 text-[14px] text-[${palette().muted}]` });
+}
+function whois(m) {
+	const w = m.whois;
+	if (!w) return [hint(m.label("查看注册商、到期日与名称服务器", "See registrar, expiry and nameservers"))];
+	return [
+		fact(m, m.label("注册商", "Registrar"), w.registrar),
+		fact(m, m.label("到期", "Expires"), w.expiresAt?.slice(0, 10)),
+		w.createdAt ? fact(m, m.label("创建", "Created"), w.createdAt.slice(0, 10)) : null,
+		w.updatedAt ? fact(m, m.label("更新", "Updated"), w.updatedAt.slice(0, 10)) : null,
+		w.statuses?.length ? fact(m, m.label("状态", "Status"), w.statuses.join(", ")) : null,
+		w.nameservers?.length ? section(m.label("名称服务器", "Nameservers")) : null,
+		...(w.nameservers ?? []).map((name) => fact(m, "NS", name, true))
+	];
+}
+function dns(m) {
+	const result = m.dns;
+	return [h("Row", { tw: "py-2 items-center gap-2 justify-between" }, T(m.label("记录类型", "Record type"), { tw: "text-[14px]" }), h("Select", {
+		tw: actionStyle(false) + " px-3",
+		value: m.dnsType,
+		options: DNS_TYPES,
+		onChange: (value) => m.setDnsType(value)
+	})), ...result ? result.probes.flatMap((probe) => [section(`${probe.regionHint.toUpperCase()} · ${[probe.city, probe.colo].filter(Boolean).join(" · ")}`, probe.status === "ok" ? null : T(probe.status, { tw: "text-[11px] text-warning" })), ...probe.records.length ? probe.records.map((record) => fact(m, record.ttlLabel, record.value, true)) : [hint(probe.status === "empty" ? m.label("无记录", "No records") : m.label("未取得记录", "No records received"))]]) : [hint(m.label("在多个区域解析，比较各地结果", "Resolve from several regions and compare"))]];
+}
+function prices(m) {
+	const p = m.prices;
+	if (!p) return [hint(m.label("查看注册、续费与转移报价（美元）", "Compare registration, renewal and transfer prices in USD"))];
+	return [
+		fact(m, m.label("注册", "Register"), priceText(p.quote?.registration)),
+		fact(m, m.label("续费", "Renew"), priceText(p.quote?.renewal)),
+		fact(m, m.label("转移", "Transfer"), priceText(p.quote?.transfer)),
+		T([p.quote?.fetchedAt ? `${p.stale ? m.label("报价已过期 · ", "Stale · ") : ""}${p.quote.fetchedAt.slice(0, 10)}` : "", m.label("USD / 年；未知显示 —，以注册商结算为准", "USD / year; unknown shows —; checkout is final")].filter(Boolean).join(" · "), { tw: `pt-3 text-[12px] text-[${palette().muted}]` })
+	];
+}
+function domainView(m) {
+	const tabs = m.domain.includes("_") ? ["dns"] : [
+		"whois",
+		"dns",
+		"prices"
+	];
+	const names = tabs.length === 1 ? ["DNS"] : [
+		"WHOIS",
+		"DNS",
+		m.label("报价", "Prices")
+	];
+	const registered = m.whois?.registered;
+	const cached = m.result;
+	const who = m.tab === "whois" ? m.whois : null;
+	const queried = who?.queriedAt ? Date.parse(who.queriedAt) : m.queriedAt;
+	const summary = [who?.source, queried ? ago(queried, m.lang) : ""].filter(Boolean).join(" · ");
+	return [
+		h("Row", { tw: "items-center gap-2 pt-4" }, iconButton("back", () => m.home(), { tooltip: m.label("返回关注列表", "Back to watches") }), h("Column", { tw: "flex-1 min-w-0 gap-0.5" }, T(m.whois?.unicodeDomain || m.domain, {
+			tooltip: m.domain,
+			tw: "text-[17px] font-semibold truncate"
+		}), T(registered === true ? m.label("已注册", "Registered") : registered === false ? m.label("未注册", "Unregistered") : m.label("注册状态未确认", "Registration unconfirmed"), { tw: `text-[11px] ${registered === false ? "text-success" : "text-textMuted"}` })), iconButton("copy", () => void copyText(m.domain, m.lang), { tooltip: m.label("复制域名", "Copy domain") })),
+		h("Row", { tw: "items-center gap-2 pt-[15px] pb-1" }, segments("lookup-kind", names, tabs.indexOf(m.tab), (value) => m.setTab(tabs[value]))),
+		h("Scroll", { tw: "flex-1 min-h-0" }, h("Column", {}, ...m.tab === "whois" ? whois(m) : m.tab === "dns" ? dns(m) : prices(m))),
+		cached ? h("Row", { tw: "items-center pt-2 shrink-0" }, T(summary, { tw: `flex-1 text-[12px] text-[${palette().muted}]` }), iconButton("copy", () => void copyText(JSON.stringify(cached, null, 2), m.lang), { tooltip: m.label("复制查询摘要", "Copy lookup summary") })) : null,
+		h("Column", { tw: "pt-3 shrink-0" }, queryButton(m, m.tab, Boolean(cached)))
+	];
+}
+function detailHeight(m) {
+	if (!m.result) return m.tab === "dns" ? 306 : 276;
+	if (m.tab === "prices") return 424;
+	if (m.tab === "dns") {
+		const content = m.dns?.probes.reduce((height, p) => height + 32 + 40 * Math.max(1, p.records.length), 0) ?? 0;
+		return Math.min(560, 320 + content);
+	}
+	const w = m.whois;
+	const rows = 2 + [
+		w?.createdAt,
+		w?.updatedAt,
+		w?.statuses?.length
+	].filter(Boolean).length;
+	const servers = w?.nameservers?.length ?? 0;
+	return Math.min(560, 260 + 40 * (rows + servers) + (servers ? 32 : 0));
+}
+function view(m) {
+	if (!m.connected) return panel(440, 300, [topbar("Domain.Pizza", { text: "" }), setup({
+		icon: "link",
+		title: m.label("连接 Domain.Pizza", "Connect to Domain.Pizza"),
+		body: m.label("在看板设置中填入只读 API Key。关注列表免费，查询前会显示所需积分。", "Add a read API key in settings. Watches are free. Review the credit cost before each lookup."),
+		action: {
+			label: m.label("获取 API Key", "Get an API key"),
+			onClick: () => $metrix.openURL("https://domain.pizza/docs/openapi")
+		}
+	})]);
+	if (!m.domain) return homeView(m);
+	return panel(440, detailHeight(m), [
+		topbar("Domain.Pizza", status(m), () => $metrix.openURL("https://domain.pizza")),
+		m.busy ? h("Progress", {
+			value: -1,
+			height: 2
+		}) : null,
+		...domainView(m)
+	]);
+}
+// src/shared/widget.ts
+function widgets(build) {
+	return {
+		small: build("small"),
+		medium: build("medium"),
+		large: build("large")
+	};
+}
+function wText(text, props = {}) {
+	return h("Text", {
+		text,
+		maxLines: 1,
+		...props
+	});
+}
+function wIcon(svg, size = 14, color) {
+	return h("Icon", {
+		svg,
+		size,
+		...color ? { color } : {}
+	});
+}
+function wHeader(svg, title, trailing, color) {
+	return h("Row", {
+		gap: 6,
+		alignItems: "center"
+	}, wIcon(svg, 14, color), wText(title, {
+		fontSize: 13,
+		fontWeight: 600
+	}), h("Spacer"), trailing ?? null);
+}
+function wNote(header, message, detail) {
+	return h("Column", { gap: 6 }, header, h("Spacer"), wText(message, {
+		fontSize: 13,
+		fontWeight: 600,
+		maxLines: 2
+	}), detail ? wText(detail, {
+		fontSize: 11,
+		color: "secondary",
+		maxLines: 3
+	}) : null, h("Spacer"));
+}
+// src/widget.ts
+var MARK = iconSvg("link");
+function widget(m, family, watches) {
+	const c = palette();
+	const header = wHeader(MARK, "Domain.Pizza", null, c.accent);
+	if (!m.connected) return wNote(header, m.label("尚未连接", "Not connected"), m.label("在看板设置中填入 API Key", "Add an API key in settings"));
+	if (!m.watchUpdatedAt) return wNote(header, m.error ? m.label("无法读取关注", "Cannot load watches") : m.label("正在读取关注…", "Loading watches…"));
+	if (!watches.length) return wNote(header, m.label("暂无即将到期的域名", "No upcoming expirations"));
+	if (family === "small") {
+		const next = watches[0];
+		const days = daysLeft(next);
+		return h("Column", { gap: 4 }, header, h("Spacer"), wText(m.label("最近到期", "Expires next"), {
+			fontSize: 11,
+			color: "secondary"
+		}), wText(next.domain, {
+			fontSize: 15,
+			fontWeight: 700,
+			maxLines: 2
+		}), h("Row", {
+			gap: 3,
+			alignItems: "end"
+		}, wText(days === 0 ? "< 1" : String(days), {
+			fontSize: 24,
+			fontWeight: 700,
+			color: days <= 30 ? c.accent : "primary"
+		}), wText(m.label("天", days === 1 ? "day" : "days"), {
+			fontSize: 11,
+			color: "secondary"
+		})));
+	}
+	const count = family === "large" ? 9 : 4;
+	return h("Column", { gap: family === "large" ? 15 : 7 }, wHeader(MARK, "Domain.Pizza", wText(m.label("即将到期", "Expiring soon"), {
+		fontSize: 11,
+		color: "secondary"
+	}), c.accent), family === "medium" ? h("Spacer") : null, ...watches.slice(0, count).map((item) => {
+		const days = daysLeft(item);
+		return h("Row", {
+			gap: 8,
+			alignItems: "center"
+		}, wText(item.domain, {
+			fontSize: family === "large" ? 14 : 12,
+			fontWeight: 500,
+			maxLines: 1
+		}), h("Spacer"), wText(dateLabel(item.expiresAt, m.lang), {
+			fontSize: 11,
+			color: "secondary"
+		}), wText(days === 0 ? m.label("不足 1 天", "< 1d") : m.label(`${days} 天`, `${days}d`), {
+			fontSize: 12,
+			fontWeight: 600,
+			color: days <= 30 ? c.accent : "primary"
+		}));
+	}), m.nextCursor ? wText(m.label(`仅含已加载的前 ${m.watch.length} 个关注`, `First ${m.watch.length} watches only`), {
+		fontSize: 10,
+		color: "secondary"
+	}) : null, h("Spacer"));
+}
+function widgetView(m) {
+	const now = Date.now();
+	const watches = byExpiry(m.watch.filter((item) => item.expiresAt && item.expiresAt >= now));
+	return widgets((family) => widget(m, family, watches));
+}
+// src/index.ts
+function createDashboard() {
+	const model = new DomainModel();
+	function configure(env) {
+		let token = "";
+		try {
+			token = $metrix.secret("token");
+		} catch {}
+		model.configure(token, langOf(env));
+	}
+	return {
+		scheduled(env) {
+			configure(env);
+			return model.refresh();
+		},
+		render(env) {
+			configure(env);
+			return {
+				tray: {
+					icon: "ri:link",
+					title: "",
+					error: model.error || void 0,
+					tooltip: "Domain.Pizza",
+					menu: [{
+						label: "Domain.Pizza",
+						onClick: () => $metrix.openURL("https://domain.pizza")
+					}]
+				},
+				panel: view(model),
+				widget: widgetView(model)
+			};
+		},
+		async event(name, payload) {
+			if (name !== "lifecycle") return;
+			if (payload?.type === "start") await initLanguage();
+			if (payload?.type === "stop") model.stop();
+		}
+	};
+}
+var src_default = createDashboard();
+export { createDashboard, src_default as default };
+]]></script>
+</bar>

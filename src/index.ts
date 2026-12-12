@@ -1,0 +1,43 @@
+import { initLanguage, langOf, type Env } from "./shared/lang.ts";
+import { DomainModel } from "./state.ts";
+import { view } from "./views.ts";
+import { widgetView } from "./widget.ts";
+
+export function createDashboard() {
+  const model = new DomainModel();
+  function configure(env: Env) {
+    let token = "";
+    try {
+      token = $metrix.secret("token");
+    } catch {
+      // Metrix.Bar throws when no key has been configured.
+    }
+    model.configure(token, langOf(env));
+  }
+  return {
+    scheduled(env: Env) {
+      configure(env);
+      return model.refresh();
+    },
+    render(env: Env) {
+      configure(env);
+      return {
+        tray: {
+          icon: "ri:link",
+          title: "",
+          error: model.error || undefined,
+          tooltip: "Domain.Pizza",
+          menu: [{ label: "Domain.Pizza", onClick: () => $metrix.openURL("https://domain.pizza") }],
+        },
+        panel: view(model),
+        widget: widgetView(model),
+      };
+    },
+    async event(name: string, payload?: { type?: string }) {
+      if (name !== "lifecycle") return;
+      if (payload?.type === "start") await initLanguage();
+      if (payload?.type === "stop") model.stop();
+    },
+  };
+}
+export default createDashboard();
