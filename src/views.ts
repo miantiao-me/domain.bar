@@ -285,7 +285,16 @@ export function view(m: DomainModel): VNode {
   return panel(400, 466, [
     topbar("Domain.Pizza", status(m), () => $metrix.openURL("https://domain.pizza")),
     m.busy
-      ? h("Progress", { value: -1, height: 2, textColor: palette().accent })
+      ? h("Progress", {
+          value: -1,
+          height: 2,
+          radius: 0,
+          fillWidth: true,
+          shrink: 0,
+          background: palette().line,
+          textColor: palette().accent,
+          label: m.label("查询中", "Looking up"),
+        })
       : h("Box", { height: 2 }),
     ...domainView(m),
   ]);

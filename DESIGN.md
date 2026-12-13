@@ -8,6 +8,6 @@ Filter loaded watches and recent lookups locally. Sort watches by expiry and pla
 
 Background refresh reads credits and watches. Preview actions open the corresponding fee and cached result. Only the explicit query button may spend credits. Keep the last successful result across tab changes and failed attempts. Treat zero quotes as unknown. Keep the last query time, copy action and fee outside scrolling results.
 
-Keep the 32 DIP DNS trigger and its nine options on the paper palette. The checkmark marks the committed type while clay shading follows keyboard or pointer navigation. Switching records never starts a lookup. Keep the fee visible on the 36 DIP confirmation button, including when disabled.
+Keep the 32 DIP DNS trigger and its nine options on the paper palette. The checkmark marks the committed type while clay shading follows keyboard or pointer navigation. Switching records never starts a lookup. Keep the fee visible on the 36 DIP confirmation button, including when disabled. Reserve a 2 DIP paper-toned rule below the title for the animated clay progress indicator during a lookup.
 
 Square widgets lead with the next expiration and domain. Wide widgets show up to four domains and large widgets up to nine. Use the wide layout for Windows small and the square layout for Windows medium. A plus after the watch count indicates more pages.
