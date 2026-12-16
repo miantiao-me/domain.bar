@@ -1,6 +1,9 @@
 export const ICON_NAMES = {
   down: "ri:arrow-down-s-line",
   check: "ri:check-line",
+  close: "ri:close-line",
+  alert: "ri:error-warning-line",
+  settings: "ri:settings-3-line",
   external: "ri:external-link-line",
   globe: "ri:global-line",
   search: "ri:search-line",

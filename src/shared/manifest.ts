@@ -10,10 +10,27 @@ export interface BarInput {
   options?: { value: string; label: string; zh?: string }[];
 }
 
+export interface BarSelectionAction {
+  id: string;
+  title: string;
+  match?: "any" | "word" | "url" | "email" | "code";
+  present?: "popover" | "none";
+  locales?: Record<string, string>;
+}
+
+export interface BarShareAction {
+  id: string;
+  title: string;
+  types?: string;
+  max?: number;
+  locales?: Record<string, string>;
+}
+
 export interface BarManifest {
   id: string;
   title: string;
   version?: string;
+  minAppVersion?: string;
   description?: string;
   locales?: Record<string, { title?: string; description?: string }>;
   icon?: string;
@@ -32,6 +49,8 @@ export interface BarManifest {
     file?: string[];
   };
   inputs?: BarInput[];
+  selectionActions?: BarSelectionAction[];
+  shareActions?: BarShareAction[];
   docs?: string;
   docsLocales?: Record<string, string>;
   apis?: string[];
@@ -53,6 +72,7 @@ function cdata(value: string): string {
 export function renderBar(manifest: BarManifest, script: string): string {
   const attributes: [string, string | undefined][] = [
     ["protocol-version", "0"],
+    ["min-app-version", manifest.minAppVersion],
     ["id", manifest.id],
     ["title", manifest.title],
     ["version", manifest.version],
@@ -87,16 +107,45 @@ export function renderBar(manifest: BarManifest, script: string): string {
     sections.push(`  <locale ${attrs} />`);
   }
 
-  sections.push(`  <selection-actions>
-    <action id="preview-domain" title="Inspect domain" match="url" present="popover">
-      <locale lang="zh-Hans" title="查看域名" />
-    </action>
-  </selection-actions>
-  <share-actions>
-    <action id="preview-domain" title="Inspect domain" types="url" max="1">
-      <locale lang="zh-Hans" title="查看域名" />
-    </action>
-  </share-actions>`);
+  if (manifest.selectionActions?.length) {
+    const actions = manifest.selectionActions.map((action) => {
+      const attrs = [
+        `id="${escapeAttribute(action.id)}"`,
+        `title="${escapeAttribute(action.title)}"`,
+        action.match ? `match="${action.match}"` : "",
+        action.present ? `present="${action.present}"` : "",
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const locales = Object.entries(action.locales ?? {}).map(
+        ([lang, title]) =>
+          `      <locale lang="${escapeAttribute(lang)}" title="${escapeAttribute(title)}" />`,
+      );
+      if (!locales.length) return `    <action ${attrs} />`;
+      return [`    <action ${attrs}>`, ...locales, "    </action>"].join("\n");
+    });
+    sections.push("  <selection-actions>", ...actions, "  </selection-actions>");
+  }
+
+  if (manifest.shareActions?.length) {
+    const actions = manifest.shareActions.map((action) => {
+      const attrs = [
+        `id="${escapeAttribute(action.id)}"`,
+        `title="${escapeAttribute(action.title)}"`,
+        action.types ? `types="${escapeAttribute(action.types)}"` : "",
+        action.max === undefined ? "" : `max="${action.max}"`,
+      ]
+        .filter(Boolean)
+        .join(" ");
+      const locales = Object.entries(action.locales ?? {}).map(
+        ([lang, title]) =>
+          `      <locale lang="${escapeAttribute(lang)}" title="${escapeAttribute(title)}" />`,
+      );
+      if (!locales.length) return `    <action ${attrs} />`;
+      return [`    <action ${attrs}>`, ...locales, "    </action>"].join("\n");
+    });
+    sections.push("  <share-actions>", ...actions, "  </share-actions>");
+  }
 
   const network = manifest.permissions?.network ?? [];
   const files = manifest.permissions?.file ?? [];

@@ -1,7 +1,8 @@
 {
   "name": "domain-bar",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "private": true,
+  "description": "Domain lookup, DNS, prices and watches dashboard for Metrix.Bar",
   "homepage": "https://github.com/miantiao-me/domain.bar",
   "license": "Apache-2.0",
   "type": "module",

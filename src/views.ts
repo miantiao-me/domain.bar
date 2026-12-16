@@ -1,25 +1,25 @@
+import { DNS_TYPES, type Tab } from "./api.ts";
+import { priceText } from "./domain.ts";
+import { homeView } from "./home.ts";
+import { ago } from "./shared/format.ts";
 import {
   T,
   h,
   segments,
   palette,
   actionButton,
-  Icon,
   iconButton,
   panel,
   section,
   setup,
+  toastView,
   topbar,
+  Icon,
   type Child,
   type Status,
   type VNode,
 } from "./shared/kit.ts";
-import { ago } from "./shared/format.ts";
-import { copyText } from "./shared/service.ts";
-import { DNS_TYPES, type Tab } from "./api.ts";
 import type { DomainModel } from "./state.ts";
-import { priceText } from "./domain.ts";
-import { homeView } from "./home.ts";
 
 function status(m: DomainModel): Status {
   if (m.error) return { text: m.error, tone: "warning" };
@@ -71,15 +71,34 @@ function fact(m: DomainModel, name: string, value: string | undefined, copy = fa
   return h(
     "Row",
     { tw: `h-10 gap-3 items-center min-w-0 border-b border-[${palette().line}]` },
-    T(name, { tw: `w-[82px] shrink-0 text-[13px] text-[${palette().muted}]` }),
+    T(name, { tw: `w-[82px] shrink-0 text-[13px] tabular-nums text-[${palette().muted}]` }),
     T(value || "—", {
       ...(value && value.length > 30 ? { tooltip: value } : {}),
-      tw: "flex-1 min-w-0 text-[14px] text-right truncate font-medium",
+      tw: "flex-1 min-w-0 text-[14px] text-right truncate font-medium tabular-nums",
     }),
     copy && value
-      ? iconButton("copy", () => void copyText(value, m.lang), { tooltip: m.label("复制", "Copy") })
+      ? iconButton("copy", () => void m.copy(value), { tooltip: m.label("复制", "Copy") })
       : null,
   );
+}
+
+function probeStatusLabel(m: DomainModel, value: string): string {
+  switch (value.toLowerCase()) {
+    case "empty":
+      return m.label("无记录", "Empty");
+    case "timeout":
+      return m.label("超时", "Timeout");
+    case "error":
+      return m.label("失败", "Error");
+    case "nxdomain":
+      return m.label("域名不存在", "NXDOMAIN");
+    case "servfail":
+      return m.label("解析失败", "SERVFAIL");
+    case "refused":
+      return m.label("被拒绝", "Refused");
+    default:
+      return value;
+  }
 }
 
 function hint(text: string): VNode {
@@ -156,7 +175,11 @@ function dns(m: DomainModel): Child[] {
       ? result.probes.flatMap((probe) => [
           section(
             `${probe.regionHint.toUpperCase()} · ${[probe.city, probe.colo].filter(Boolean).join(" · ")}`,
-            probe.status === "ok" ? null : T(probe.status, { tw: "text-[11px] text-warning" }),
+            probe.status === "ok"
+              ? null
+              : T(probeStatusLabel(m, probe.status), {
+                  tw: `text-[11px] text-[${probe.status === "empty" ? c.muted : c.urgent}]`,
+                }),
           ),
           ...(probe.records.length
             ? probe.records.map((record) => fact(m, record.ttlLabel, record.value, true))
@@ -201,12 +224,13 @@ function prices(m: DomainModel): Child[] {
       ]
         .filter(Boolean)
         .join(" · "),
-      { tw: `pt-3 text-[12px] text-[${palette().muted}]` },
+      { tw: `pt-3 text-[12px] tabular-nums text-[${palette().muted}]` },
     ),
   ];
 }
 
 function domainView(m: DomainModel): Child[] {
+  const c = palette();
   const tabs: Tab[] = m.domain.includes("_") ? ["dns"] : ["whois", "dns", "prices"];
   const names = tabs.length === 1 ? ["DNS"] : ["WHOIS", "DNS", m.label("报价", "Prices")];
   const registered = m.whois?.registered;
@@ -233,17 +257,23 @@ function domainView(m: DomainModel): Child[] {
             : registered === false
               ? m.label("未注册", "Unregistered")
               : m.label("注册状态未确认", "Registration unconfirmed"),
-          { tw: `text-[11px] ${registered === false ? "text-success" : "text-textMuted"}` },
+          { tw: `text-[11px] text-[${registered === false ? c.ok : c.muted}]` },
         ),
       ),
-      iconButton("copy", () => void copyText(m.domain, m.lang), {
+      iconButton("copy", () => void m.copy(m.domain), {
         tooltip: m.label("复制域名", "Copy domain"),
       }),
     ),
     h(
       "Row",
       { tw: "items-center gap-2 pt-[15px] pb-1" },
-      segments("lookup-kind", names, tabs.indexOf(m.tab), (value) => m.setTab(tabs[value]!)),
+      segments(
+        "lookup-kind",
+        m.label("查询类型", "Lookup type"),
+        names,
+        tabs.indexOf(m.tab),
+        (value) => m.setTab(tabs[value]!),
+      ),
     ),
     h(
       "Scroll",
@@ -254,8 +284,8 @@ function domainView(m: DomainModel): Child[] {
       ? h(
           "Row",
           { tw: "items-center pt-2 shrink-0" },
-          T(summary, { tw: `flex-1 text-[12px] text-[${palette().muted}]` }),
-          iconButton("copy", () => void copyText(JSON.stringify(cached, null, 2), m.lang), {
+          T(summary, { tw: `flex-1 text-[12px] tabular-nums text-[${c.muted}]` }),
+          iconButton("copy", () => void m.copy(JSON.stringify(cached, null, 2)), {
             tooltip: m.label("复制查询摘要", "Copy lookup summary"),
           }),
         )
@@ -265,7 +295,26 @@ function domainView(m: DomainModel): Child[] {
 }
 
 export function view(m: DomainModel): VNode {
-  if (!m.connected)
+  if (!m.connected) {
+    const hasSettings = Boolean($metrix.settings);
+    const actions = [
+      ...(hasSettings
+        ? [
+            {
+              label: m.label("打开设置", "Open settings"),
+              icon: "settings" as const,
+              primary: true,
+              onClick: () => void $metrix.settings?.open({ section: "inputs" }),
+            },
+          ]
+        : []),
+      {
+        label: m.label("获取 API Key", "Get an API key"),
+        icon: "external" as const,
+        primary: !hasSettings,
+        onClick: () => $metrix.openURL("https://domain.pizza/docs/openapi"),
+      },
+    ];
     return panel(400, 300, [
       topbar("Domain.Pizza", { text: "" }),
       setup({
@@ -275,27 +324,32 @@ export function view(m: DomainModel): VNode {
           "在看板设置中填入只读 API Key。关注列表免费，查询前会显示所需积分。",
           "Add a read API key in settings. Watches are free. Review the credit cost before each lookup.",
         ),
-        action: {
-          label: m.label("获取 API Key", "Get an API key"),
-          onClick: () => $metrix.openURL("https://domain.pizza/docs/openapi"),
-        },
+        actions,
       }),
     ]);
+  }
   if (!m.domain) return homeView(m);
-  return panel(400, 466, [
-    topbar("Domain.Pizza", status(m), () => $metrix.openURL("https://domain.pizza")),
-    m.busy
-      ? h("Progress", {
-          value: -1,
-          height: 2,
-          radius: 0,
-          fillWidth: true,
-          shrink: 0,
-          background: palette().line,
-          textColor: palette().accent,
-          label: m.label("查询中", "Looking up"),
-        })
-      : h("Box", { height: 2 }),
-    ...domainView(m),
-  ]);
+  return panel(
+    400,
+    466,
+    [
+      topbar("Domain.Pizza", status(m), () => $metrix.openURL("https://domain.pizza")),
+      m.busy
+        ? h("Progress", {
+            value: -1,
+            height: 2,
+            radius: 0,
+            fillWidth: true,
+            shrink: 0,
+            background: palette().line,
+            textColor: palette().accent,
+            label: m.label("查询中", "Looking up"),
+          })
+        : h("Box", { height: 2 }),
+      ...domainView(m),
+      toastView(m.toast, m.label("关闭", "Dismiss"), () => m.dismissToast()),
+    ],
+    true,
+    { Escape: () => m.home() },
+  );
 }

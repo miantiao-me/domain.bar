@@ -12,11 +12,11 @@ See which domains need renewing from your menu bar or desktop. Paste a domain or
 
 ## Connect your account
 
-1. Import the downloaded `domain.bar` file into Metrix.Bar.
+1. Import the downloaded `domain.bar` file into Metrix.Bar (0.4.7+).
 2. Sign in to [Domain.Pizza](https://domain.pizza/app/account) and verify your email. Under **API keys**, create a key with the **read** preset. Copy the full key right away. It is shown only once. [Key setup guide](https://domain.pizza/docs/openapi)
 3. Paste the key into **API Key** in the dashboard settings. **Language** follows Metrix.Bar by default. You can also choose English or Simplified Chinese. If you change the app language, restart Metrix.Bar to update the dashboard.
 
-Your watch list and credit balance refresh hourly for free. Add or remove watches on [Domain.Pizza](https://domain.pizza/). The dashboard highlights overdue domains and those due within 30 days. The widget shows upcoming expirations from the loaded list. Choose **Load more** to include the next page.
+Your watch list and credit balance refresh hourly for free. Add or remove watches on [Domain.Pizza](https://domain.pizza/). The dashboard highlights overdue domains and those due within 30 days. The widget shows overdue and upcoming expirations from the loaded list. Choose **Load more** to include the next page.
 
 ## Look up a domain
 
@@ -40,4 +40,4 @@ This device keeps up to 10 recent domains and the last WHOIS result per key. The
 
 ## License
 
-[Apache-2.0](LICENSE) · [Third-party notices](THIRD_PARTY_NOTICES.txt)
+[Apache-2.0](LICENSE)

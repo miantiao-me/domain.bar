@@ -24,7 +24,10 @@ export class QueryCache {
   private async restore(token: string) {
     try {
       const fingerprint = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(token));
-      this.storageKey = "domain:history:v2:" + Buffer.from(fingerprint).toString("hex");
+      const hex = Array.from(new Uint8Array(fingerprint), (byte) =>
+        byte.toString(16).padStart(2, "0"),
+      ).join("");
+      this.storageKey = "domain:history:v2:" + hex;
       let saved = readJSON<Saved | null>(this.storageKey, null);
       if (!saved) {
         // v1 had a single unscoped history. Migrate it once before removing either key.

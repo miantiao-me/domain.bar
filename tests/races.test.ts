@@ -86,7 +86,7 @@ test("wrong DNS record types cannot overwrite a successful lookup", async () => 
 });
 
 test("invalid balances, changed prices and stale buttons cannot start a paid lookup", async () => {
-  const fetch = vi.fn(async () => Response.json(whois));
+  const fetch = vi.fn<typeof globalThis.fetch>(async () => Response.json(whois));
   vi.stubGlobal("fetch", fetch);
   model.credits = credits(15);
   const oldKey = model.queryKey;
@@ -100,7 +100,7 @@ test("invalid balances, changed prices and stale buttons cannot start a paid loo
 });
 
 test("an earlier tab's rate limit still prevents another paid request", async () => {
-  const fetch = vi.fn(
+  const fetch = vi.fn<typeof globalThis.fetch>(
     async () => new Response(null, { status: 429, headers: { "Retry-After": "30" } }),
   );
   vi.stubGlobal("fetch", fetch);

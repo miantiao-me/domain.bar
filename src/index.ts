@@ -1,3 +1,4 @@
+import { stopThemeWatch } from "./shared/kit.ts";
 import { initLanguage, langOf, type Env } from "./shared/lang.ts";
 import { DomainModel } from "./state.ts";
 import { view } from "./views.ts";
@@ -25,7 +26,7 @@ export function createDashboard() {
         tray: {
           icon: "ri:link",
           title: "",
-          error: model.error || undefined,
+          error: model.trayError,
           tooltip: "Domain.Pizza",
           menu: [{ label: "Domain.Pizza", onClick: () => $metrix.openURL("https://domain.pizza") }],
         },
@@ -53,12 +54,15 @@ export function createDashboard() {
         if (!url || payload.truncated || model.busy) return;
         model.home();
         model.preview(url);
-        if (name === "share-action") await $metrix.panel.open();
+        if (name === "share-action") await $metrix.panel?.open?.().catch(() => {});
         return;
       }
       if (name !== "lifecycle") return;
       if (payload?.type === "start") await initLanguage();
-      if (payload?.type === "stop") model.stop();
+      if (payload?.type === "stop") {
+        model.stop();
+        stopThemeWatch();
+      }
     },
   };
 }

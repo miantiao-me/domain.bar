@@ -1,5 +1,5 @@
-import { t, type Lang } from "./lang.ts";
 import { fetchWithTimeout } from "./http.ts";
+import { t, type Lang } from "./lang.ts";
 
 export class ServiceError extends Error {
   status: number;
@@ -61,11 +61,11 @@ export async function jsonRequest<T>(
   }
 }
 
-export async function copyText(value: string, lang: Lang): Promise<void> {
+export async function copyText(value: string): Promise<boolean> {
   try {
     await navigator.clipboard.writeText(value);
-    $metrix.toast(t(lang, "已复制", "Copied"));
+    return true;
   } catch {
-    $metrix.toast(t(lang, "复制失败，请重试", "Copy failed; try again"));
+    return false;
   }
 }

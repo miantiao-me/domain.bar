@@ -1,7 +1,7 @@
-import { h, T, palette, Icon, actionButton, panel, type VNode } from "./shared/kit.ts";
-import { dateLabel, daysLeft, when } from "./shared/format.ts";
-import { normalizeDomain } from "./domain.ts";
 import type { Tab, Watch } from "./api.ts";
+import { normalizeDomain } from "./domain.ts";
+import { dateLabel, daysLeft, when } from "./shared/format.ts";
+import { h, T, palette, Icon, actionButton, panel, toastView, type VNode } from "./shared/kit.ts";
 import type { DomainModel } from "./state.ts";
 
 function expiryText(m: DomainModel, days: number): string {
@@ -32,7 +32,11 @@ function command(m: DomainModel, item: Watch, selected: boolean, recent = false)
       key: (recent ? "recent-" : "") + item.domain,
       label: item.domain,
       dragData: { text: item.domain },
-      tooltip: recent ? item.domain : `${item.domain} · ${date}`,
+      ...(!recent
+        ? { tooltip: `${item.domain} · ${date}` }
+        : item.domain.length > 28
+          ? { tooltip: item.domain }
+          : {}),
       ...(selected ? { current: "item" } : {}),
       ...(selected && m.highlighted ? { scrollIntoView: { block: "nearest" } } : {}),
       onClick: () => m.select(item.domain),
@@ -66,7 +70,7 @@ function preview(m: DomainModel, target: string, watch?: Watch): VNode {
         focusRingColor: c.accent,
         label,
         onClick: () => m.select(target, tab),
-        tw: "h-7 px-1.5 rounded-md cursor-pointer items-center justify-center hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
+        tw: `h-7 px-1.5 rounded-md cursor-pointer items-center justify-center hover:bg-[${c.field}] active:bg-[${c.line}] focus-visible:bg-[${c.field}]`,
       },
       T(label, { tw: `text-[12px] font-medium text-[${c.accent}]` }),
     );
@@ -80,7 +84,9 @@ function preview(m: DomainModel, target: string, watch?: Watch): VNode {
       { tw: "items-center gap-3" },
       T(target || m.label("输入域名或网址", "Enter a domain or URL"), {
         truncateMiddle: true,
-        ...(target ? { tooltip: target, dragData: { text: target } } : {}),
+        ...(target
+          ? { ...(target.length > 28 ? { tooltip: target } : {}), dragData: { text: target } }
+          : {}),
         tw: "flex-1 min-w-0 truncate text-[13px] font-semibold",
       }),
       T(watch?.expiresAt ? dateLabel(watch.expiresAt, m.lang) : m.label("仅预览", "Preview only"), {
@@ -194,7 +200,7 @@ export function homeView(m: DomainModel): VNode {
             label: "Domain.Pizza",
             tooltip: "https://domain.pizza",
             onClick: () => $metrix.openURL("https://domain.pizza"),
-            tw: "h-7 px-1 rounded-md cursor-pointer flex-row items-center gap-1.5 hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
+            tw: `h-7 px-1 rounded-md cursor-pointer flex-row items-center gap-1.5 hover:bg-[${c.field}] active:bg-[${c.line}] focus-visible:bg-[${c.field}]`,
           },
           Icon("link", 14, c.accent),
           T("Domain.Pizza", { tw: `text-[11px] text-[${c.muted}]` }),
@@ -206,8 +212,8 @@ export function homeView(m: DomainModel): VNode {
             label: m.label("刷新关注和积分", "Refresh watches and credits"),
             tooltip: m.error || m.label("每小时免费刷新", "Refreshes hourly for free"),
             disabled: m.watchBusy,
-            onClick: () => void m.refresh(),
-            tw: `flex-1 min-w-0 h-7 rounded-md px-1 gap-1.5 flex-row items-center justify-start ${m.watchBusy ? "opacity-60" : "cursor-pointer hover:bg-text/10 active:bg-text/15"}`,
+            ...(m.watchBusy ? {} : { onClick: () => void m.refresh() }),
+            tw: `flex-1 min-w-0 h-7 rounded-md px-1 gap-1.5 flex-row items-center justify-start ${m.watchBusy ? "opacity-60" : `cursor-pointer hover:bg-[${c.field}] active:bg-[${c.line}]`}`,
           },
           Icon("refresh", 13, c.muted),
           T(
@@ -218,7 +224,9 @@ export function homeView(m: DomainModel): VNode {
                 : m.watchUpdatedAt
                   ? when(m.watchUpdatedAt, m.lang)
                   : m.label("刷新", "Refresh"),
-            { tw: `truncate text-[11px] font-normal text-[${m.error ? c.urgent : c.muted}]` },
+            {
+              tw: `truncate text-[11px] font-normal tabular-nums text-[${m.error ? c.urgent : c.muted}]`,
+            },
           ),
         ),
         options.length
@@ -236,13 +244,14 @@ export function homeView(m: DomainModel): VNode {
                 focusRingColor: c.accent,
                 label: m.label("查看查询选项", "View lookup options"),
                 onClick: submit,
-                tw: "h-7 px-1 rounded-md flex-row items-center gap-1.5 cursor-pointer hover:bg-text/10 active:bg-text/15 focus-visible:bg-text/15",
+                tw: `h-7 px-1 rounded-md flex-row items-center gap-1.5 cursor-pointer hover:bg-[${c.field}] active:bg-[${c.line}] focus-visible:bg-[${c.field}]`,
               },
               T(m.label("预览", "Preview"), { tw: `text-[11px] text-[${c.muted}]` }),
               keycap("↵"),
             )
           : null,
       ),
+      toastView(m.toast, m.label("关闭", "Dismiss"), () => m.dismissToast()),
     ],
     false,
   );

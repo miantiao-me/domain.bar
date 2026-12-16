@@ -1,8 +1,9 @@
 import { api, fetchAnswer, type Tab, type Credits, type Watch, type WatchPage } from "./api.ts";
 import { QueryCache, queryKey } from "./cache.ts";
 import { byExpiry, normalizeDomain } from "./domain.ts";
+import type { ToastMessage } from "./shared/kit.ts";
 import { t, type Lang } from "./shared/lang.ts";
-import { ServiceError } from "./shared/service.ts";
+import { copyText, ServiceError } from "./shared/service.ts";
 
 export class DomainModel {
   lang: Lang = "en";
@@ -15,6 +16,8 @@ export class DomainModel {
   dnsType = "A";
   credits: Credits | null = null;
   error = "";
+  private errorSource: "" | "input" | "service" = "";
+  toast: ToastMessage | null = null;
 
   watch: Watch[] = [];
   watchSearch = "";
@@ -50,6 +53,9 @@ export class DomainModel {
 
   get connected() {
     return !!this.token;
+  }
+  get trayError(): string | undefined {
+    return this.errorSource === "service" && this.error ? this.error : undefined;
   }
   get busy() {
     return !!this.pending;
@@ -111,9 +117,33 @@ export class DomainModel {
     return { filter, watches, recent, options, selected };
   }
 
+  private clearError() {
+    this.error = "";
+    this.errorSource = "";
+  }
+  private setError(message: string, source: "input" | "service") {
+    this.error = message;
+    this.errorSource = source;
+  }
+  notify(title: string, type: ToastMessage["type"] = "success") {
+    this.toast = { title, type };
+    $metrix.invalidate();
+  }
+  dismissToast() {
+    if (!this.toast) return;
+    this.toast = null;
+    $metrix.invalidate();
+  }
+  async copy(value: string): Promise<void> {
+    const ok = await copyText(value);
+    if (ok) this.notify(this.label("已复制", "Copied"), "success");
+    else this.notify(this.label("复制失败，请重试", "Copy failed; try again"), "error");
+  }
+
   filter(value: string) {
     this.input = value;
-    this.highlighted = this.error = "";
+    this.highlighted = "";
+    this.clearError();
     $metrix.invalidate();
   }
 
@@ -134,20 +164,20 @@ export class DomainModel {
 
   setDnsType(value: string) {
     this.dnsType = value;
-    this.error = "";
+    this.clearError();
     $metrix.invalidate();
   }
   preview(input = this.input): void {
     try {
       this.select(normalizeDomain(input, true));
     } catch {
-      this.error = this.label("请输入有效域名或网址", "Enter a valid domain or URL");
+      this.setError(this.label("请输入有效域名或网址", "Enter a valid domain or URL"), "input");
       $metrix.invalidate();
     }
   }
   setTab(tab: Tab): void {
     this.tab = tab;
-    this.error = "";
+    this.clearError();
     $metrix.invalidate();
   }
   select(domain: string, tab: Tab = "whois"): void {
@@ -155,7 +185,7 @@ export class DomainModel {
     this.input = domain;
     this.domain = domain;
     this.tab = domain.includes("_") ? "dns" : tab;
-    this.error = "";
+    this.clearError();
     $metrix.invalidate();
   }
   // Back to the watch list; cached lookups stay for when the domain is reopened.
@@ -167,7 +197,7 @@ export class DomainModel {
     this.domain = "";
     this.highlighted = "";
     this.input = "";
-    this.error = "";
+    this.clearError();
   }
   stop() {
     this.pending?.controller.abort();
@@ -175,6 +205,7 @@ export class DomainModel {
     this.watchRequest?.abort();
     this.watchRequest = undefined;
     this.cancelCredits();
+    this.toast = null;
   }
 
   private cancelCredits() {
@@ -186,14 +217,16 @@ export class DomainModel {
     if (error instanceof ServiceError && error.status === 429)
       this.blockedUntil = Math.max(this.blockedUntil, error.retryAt || Date.now() + 60_000);
     if (visible)
-      this.error =
-        error instanceof Error ? error.message : this.label("请求失败", "Request failed");
+      this.setError(
+        error instanceof Error ? error.message : this.label("请求失败", "Request failed"),
+        "service",
+      );
   }
 
   refreshCredits(): Promise<void> {
     if (!this.token || this.busy || Date.now() < this.blockedUntil) return Promise.resolve();
     if (this.creditRequest) return this.creditRequest.job;
-    this.error = "";
+    this.clearError();
     const controller = new AbortController();
     const job = api<Credits>(this.token, "/credits", this.lang, controller.signal)
       .then((data) => {
@@ -232,7 +265,7 @@ export class DomainModel {
   async lookup(kind: Tab, force = false) {
     if (!this.token) return;
     if (Date.now() < this.blockedUntil) {
-      this.error = this.label("请求频繁，请稍后重试", "Rate limited; try later");
+      this.setError(this.label("请求频繁，请稍后重试", "Rate limited; try later"), "service");
       $metrix.invalidate();
       return;
     }
@@ -240,14 +273,14 @@ export class DomainModel {
     try {
       target = normalizeDomain(this.input, kind === "dns");
     } catch {
-      this.error = this.label("请输入有效域名或网址", "Enter a valid domain or URL");
+      this.setError(this.label("请输入有效域名或网址", "Enter a valid domain or URL"), "input");
       $metrix.invalidate();
       return;
     }
     const key = queryKey(kind, target, this.dnsType);
     this.domain = this.input = target;
     this.tab = kind;
-    this.error = "";
+    this.clearError();
     if (this.pending?.key === key) {
       $metrix.invalidate();
       return;
@@ -300,7 +333,7 @@ export class DomainModel {
     if (query) search.set("query", query);
     if (append && this.nextCursor) search.set("cursor", this.nextCursor);
     this.watchRequest = controller;
-    this.error = "";
+    this.clearError();
     $metrix.invalidate();
     try {
       const data = await api<WatchPage>(

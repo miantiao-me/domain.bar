@@ -1,5 +1,5 @@
-import { jsonRequest } from "./shared/service.ts";
 import { t, type Lang } from "./shared/lang.ts";
+import { jsonRequest } from "./shared/service.ts";
 export type Answer =
   | { kind: "whois"; data: Whois }
   | { kind: "dns"; data: Dns }

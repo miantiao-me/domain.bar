@@ -67,17 +67,24 @@ export function iconButton(
 interface DarkQuery {
   matches: boolean;
   addEventListener?: (type: "change", listener: () => void) => void;
+  removeEventListener?: (type: "change", listener: () => void) => void;
 }
 
 let darkQuery: DarkQuery | null | undefined;
+const onThemeChange = () => $metrix.invalidate();
 
 export function prefersDark(): boolean {
   if (darkQuery === undefined) {
     const media = (globalThis as { matchMedia?: (query: string) => DarkQuery }).matchMedia;
     darkQuery = media ? media("(prefers-color-scheme: dark)") : null;
-    darkQuery?.addEventListener?.("change", () => $metrix.invalidate());
+    darkQuery?.addEventListener?.("change", onThemeChange);
   }
   return darkQuery?.matches ?? false;
+}
+
+export function stopThemeWatch(): void {
+  darkQuery?.removeEventListener?.("change", onThemeChange);
+  darkQuery = undefined;
 }
 
 const light = {
@@ -89,6 +96,7 @@ const light = {
   line: "#ded8d1",
   accent: "#78553c",
   urgent: "#a3000e",
+  ok: "#1e6b43",
 };
 const dark = {
   paper: "#110e0d",
@@ -99,27 +107,35 @@ const dark = {
   line: "#37312d",
   accent: "#bf9572",
   urgent: "#ff847d",
+  ok: "#6fd6a0",
 };
 
 export function palette() {
   return prefersDark() ? dark : light;
 }
 
-export function panel(width: number, height: number, children: Child[], inset = true): VNode {
+export function panel(
+  width: number,
+  height: number,
+  children: Child[],
+  inset = true,
+  shortcuts?: Record<string, () => void>,
+): VNode {
   const c = palette();
   return h(
-    "Column",
+    "Themed",
     {
+      theme: prefersDark() ? "vantablack" : "white",
       preferredWidth: width,
       preferredHeight: height,
-      safeArea: true,
-      tw: "size-full",
+      ...(shortcuts ? { shortcuts } : {}),
+      tw: `size-full min-w-0 min-h-0 bg-[${c.paper}] text-[${c.ink}]`,
     },
     h(
-      "Themed",
+      "Column",
       {
-        theme: prefersDark() ? "vantablack" : "white",
-        tw: `size-full bg-[${c.paper}] text-[${c.ink}] ${inset ? "p-4" : ""}`,
+        safeArea: true,
+        tw: `size-full min-w-0 min-h-0 ${inset ? "p-4" : ""}`,
       },
       ...children,
     ),
@@ -150,8 +166,8 @@ export function topbar(title: string, status: Status, open?: () => void): VNode 
         )
       : T(title, { tw: "text-[16px] font-bold" }),
     T(status.text, {
-      tw: `flex-1 min-w-0 text-right truncate text-[12px] text-[${status.tone === "warning" ? c.urgent : status.tone ? c.accent : c.muted}]`,
-      ...(status.tone === "warning" ? { tooltip: status.text } : {}),
+      tw: `flex-1 min-w-0 text-right truncate tabular-nums text-[12px] text-[${status.tone === "warning" ? c.urgent : status.tone ? c.accent : c.muted}]`,
+      ...(status.tone === "warning" && status.text.length > 24 ? { tooltip: status.text } : {}),
     }),
   );
 }
@@ -191,6 +207,7 @@ export function actionButton(
 
 export function segments(
   key: string,
+  label: string,
   labels: string[],
   value: number,
   onChange: (i: number) => void,
@@ -198,26 +215,26 @@ export function segments(
   const c = palette();
   return h(
     "SegmentedBase",
-    { key, value, onChange },
+    { key, label, value, onChange },
     h(
       "Part",
       {
         name: "track",
         tw: `flex-row h-9 p-[3px] gap-[3px] rounded-[9px] bg-[${c.field}] flex-1`,
       },
-      labels.map((label, index) =>
+      labels.map((itemLabel, index) =>
         h(
           "Part",
           {
             name: "segment",
             index,
-            label,
+            label: itemLabel,
             focusRingColor: c.accent,
             focusRingOffset: 0,
             center: true,
             tw: `flex-1 h-full rounded-[8px] cursor-pointer active:opacity-75 ${index === value ? "bg-[" + c.paper + "] shadow-sm hover:opacity-90" : "hover:bg-[" + c.paper + "]/50"}`,
           },
-          T(label, { tw: `text-[13px] font-semibold text-[${c.ink}]` }),
+          T(itemLabel, { tw: `text-[13px] font-semibold text-[${c.ink}]` }),
         ),
       ),
     ),
@@ -228,8 +245,52 @@ export function section(title: string, trailing?: Child): VNode {
   return h(
     "Row",
     { tw: "items-center pt-3 pb-1 shrink-0" },
-    T(title, { tw: "flex-1 text-[11px] font-medium text-textMuted" }),
+    T(title, { tw: `flex-1 text-[11px] font-medium text-[${palette().muted}]` }),
     trailing ?? null,
+  );
+}
+
+export interface ToastMessage {
+  title: string;
+  type: "success" | "error";
+}
+
+export function toastView(
+  toast: ToastMessage | null,
+  closeLabel: string,
+  onClose: () => void,
+): VNode | null {
+  if (!toast) return null;
+  const c = palette();
+  const bg = toast.type === "error" ? c.urgent : c.ink;
+  const fg = c.paper;
+  return h(
+    "ToastBase",
+    { key: "feedback", title: toast.title, type: toast.type, timeout: 2.2, onClose },
+    h(
+      "Part",
+      {
+        name: "root",
+        background: bg,
+        borderWidth: 1,
+        borderColor: toast.type === "error" ? c.urgent : c.line,
+        tw: "flex-row items-center self-center gap-2.5 pl-3 pr-1 py-1 mb-4 rounded-lg shadow-md",
+      },
+      Icon(toast.type === "error" ? "alert" : "check", 14, fg),
+      T(toast.title, { textColor: fg, tw: "text-[12px] font-medium" }),
+      h(
+        "Part",
+        {
+          name: "closeButton",
+          label: closeLabel,
+          tooltip: closeLabel,
+          focusRingColor: c.accent,
+          center: true,
+          tw: "size-7 rounded-md cursor-pointer hover:opacity-80 active:opacity-70",
+        },
+        Icon("close", 14, fg),
+      ),
+    ),
   );
 }
 
@@ -237,19 +298,26 @@ export function setup(options: {
   icon: IconName;
   title: string;
   body: string;
-  action?: { label: string; onClick: () => void };
+  actions?: { label: string; icon: IconName; primary?: boolean; onClick: () => void }[];
 }): VNode {
+  const c = palette();
   return h(
     "Column",
     { tw: "flex-1 min-h-0 items-center justify-center gap-2 px-8 py-6" },
-    Icon(options.icon, 24, palette().accent),
+    Icon(options.icon, 24, c.accent),
     T(options.title, { tw: "text-[14px] font-semibold text-center" }),
-    T(options.body, { tw: "text-[12px] text-textMuted text-center leading-snug" }),
-    options.action
-      ? actionButton(options.action.label, options.action.onClick, {
-          icon: "external",
-          primary: true,
-        })
+    T(options.body, { tw: `text-[12px] text-[${c.muted}] text-center leading-snug` }),
+    options.actions?.length
+      ? h(
+          "Row",
+          { tw: "pt-1 gap-2 items-center justify-center" },
+          ...options.actions.map((action) =>
+            actionButton(action.label, action.onClick, {
+              icon: action.icon,
+              primary: action.primary,
+            }),
+          ),
+        )
       : null,
   );
 }

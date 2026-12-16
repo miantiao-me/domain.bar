@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test, beforeEach, afterEach } from "vite-plus/test";
-import { DomainModel } from "../src/state.ts";
 import { normalizeDomain, priceText } from "../src/domain.ts";
+import { DomainModel } from "../src/state.ts";
 import { host, requestURL, text } from "./helpers.ts";
 
 const originalFetch = globalThis.fetch;

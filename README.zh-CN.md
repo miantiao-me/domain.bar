@@ -12,11 +12,11 @@
 
 ## 连接账号
 
-1. 将下载的 `domain.bar` 文件导入 Metrix.Bar。
+1. 将下载的 `domain.bar` 文件导入 Metrix.Bar（0.4.7+）。
 2. 登录 [Domain.Pizza 账号页面](https://domain.pizza/app/account)并验证邮箱。在 **API keys** 下创建密钥，权限选择只读的 **read**。完整密钥只显示一次，请立即复制。[查看密钥设置指南](https://domain.pizza/docs/openapi)
-3. 打开看板设置，将密钥粘贴到 **API Key**。**语言**默认跟随 Metrix.Bar，也可以选择简体中文或英文。切换应用语言后，重启 Metrix.Bar 即可更新看板语言。
+3. 打开看板设置，将密钥粘贴到 **API 密钥**。**语言**默认跟随 Metrix.Bar，也可以选择简体中文或英文。切换应用语言后，重启 Metrix.Bar 即可更新看板语言。
 
-看板每小时免费刷新关注列表和积分余额。请在 [Domain.Pizza](https://domain.pizza/) 添加或取消关注。列表会突出显示已到期和 30 天内到期的域名。小组件显示已加载列表中即将到期的域名。想查看更多域名，请在面板里点击**加载更多**。
+看板每小时免费刷新关注列表和积分余额。请在 [Domain.Pizza](https://domain.pizza/) 添加或取消关注。列表会突出显示已到期和 30 天内到期的域名。小组件显示已加载列表中已到期和即将到期的域名。想查看更多域名，请在面板里点击**加载更多**。
 
 ## 查询域名
 
@@ -40,4 +40,4 @@
 
 ## 许可证
 
-[Apache-2.0](LICENSE) · [第三方声明](THIRD_PARTY_NOTICES.txt)
+[Apache-2.0](LICENSE)

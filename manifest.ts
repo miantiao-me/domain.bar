@@ -3,7 +3,8 @@ import { languageInput, type BarManifest } from "./src/shared/manifest.ts";
 const manifest: BarManifest = {
   id: "domain",
   title: "Domain.Pizza",
-  version: "0.3.0",
+  version: "0.3.1",
+  minAppVersion: "0.4.7",
   category: "utilities",
   description: "Domain lookup, DNS, prices and watches",
   locales: { "zh-Hans": { description: "查询域名、DNS 和价格，查看关注列表" } },
@@ -24,10 +25,31 @@ const manifest: BarManifest = {
       label: "API Key",
       required: true,
       help: "Create a read API key; lookups may cost credits",
-      zh: { help: "在 Domain.Pizza 创建 read 权限的 Key；部分查询消耗积分" },
+      zh: {
+        label: "API 密钥",
+        help: "在 Domain.Pizza 创建 read 权限的 Key；部分查询消耗积分",
+      },
     },
   ],
-  apis: ["app", "crypto", "intl", "shell", "clipboard", "localStorage", "match-media"],
+  selectionActions: [
+    {
+      id: "preview-domain",
+      title: "Inspect domain",
+      match: "url",
+      present: "popover",
+      locales: { "zh-Hans": "查看域名" },
+    },
+  ],
+  shareActions: [
+    {
+      id: "preview-domain",
+      title: "Inspect domain",
+      types: "url",
+      max: 1,
+      locales: { "zh-Hans": "查看域名" },
+    },
+  ],
+  apis: ["app", "crypto", "shell", "clipboard", "localStorage", "match-media"],
   docs: "Domain.Pizza\n\nUse a read API key. WHOIS, regional DNS and price queries run only on explicit action; reopening or switching tabs never repeats a paid lookup. Watches are read-only, sorted by expiry, refreshed hourly for free and available as a system widget. Zero prices remain unknown.",
   docsLocales: {
     "zh-Hans":
