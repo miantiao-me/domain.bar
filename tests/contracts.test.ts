@@ -463,10 +463,10 @@ test("keeps temporary input errors out of tray.error and guards share-action pan
   assert.ok(find(dashboard.render({ inputs: { lang: "en" } }).panel, "example.org"));
 });
 
-test("renders manifest with min-app-version 0.4.7, no unused intl api, zh token label and actions", () => {
+test("renders manifest with min-app-version 0.6.0, no unused intl api, zh token label and actions", () => {
   const xml = renderBar(manifest, "export default {};");
-  assert.match(xml, /min-app-version="0\.4\.7"/);
-  assert.match(xml, /version="0\.3\.1"/);
+  assert.match(xml, /min-app-version="0\.6\.0"/);
+  assert.match(xml, /version="0\.3\.2"/);
   assert.ok(!xml.includes("intl"));
   assert.match(xml, /<locale lang="zh-Hans" label="API 密钥"/);
   assert.match(xml, /<selection-actions>/);

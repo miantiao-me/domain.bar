@@ -12,7 +12,7 @@
 
 ## 连接账号
 
-1. 将下载的 `domain.bar` 文件导入 Metrix.Bar（0.4.7+）。
+1. 将下载的 `domain.bar` 文件导入 Metrix.Bar（0.6.0+）。
 2. 登录 [Domain.Pizza 账号页面](https://domain.pizza/app/account)并验证邮箱。在 **API keys** 下创建密钥，权限选择只读的 **read**。完整密钥只显示一次，请立即复制。[查看密钥设置指南](https://domain.pizza/docs/openapi)
 3. 打开看板设置，将密钥粘贴到 **API 密钥**。**语言**默认跟随 Metrix.Bar，也可以选择简体中文或英文。切换应用语言后，重启 Metrix.Bar 即可更新看板语言。
 
