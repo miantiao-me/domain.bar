@@ -28,7 +28,14 @@ export function createDashboard() {
           title: "",
           error: model.trayError,
           tooltip: "Domain.Pizza",
-          menu: [{ label: "Domain.Pizza", onClick: () => $metrix.openURL("https://domain.pizza") }],
+          menu: [
+            {
+              id: "open-domain-pizza",
+              icon: "ri:external-link-line",
+              label: "Domain.Pizza",
+              onClick: () => $metrix.openURL("https://domain.pizza"),
+            },
+          ],
         },
         panel: view(model),
         widget: widgetView(model),

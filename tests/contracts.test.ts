@@ -168,6 +168,39 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+test("setup actions can wrap and remain usable across languages and themes", () => {
+  const media = createDarkMedia(false);
+  Object.assign(globalThis, { matchMedia: media.matchMedia });
+  const open = vi.fn<(options: { section: string }) => void>();
+  const openURL = vi.fn<(url: string) => void>();
+  Object.assign($metrix, { settings: { open }, openURL });
+  const dashboard = createDashboard();
+  for (const dark of [false, true]) {
+    media.setDark(dark);
+    for (const [lang, settings, key] of [
+      ["en", "Open settings", "Get an API key"],
+      ["zh", "打开设置", "获取 API Key"],
+    ] as const) {
+      const { panel } = dashboard.render({ inputs: { lang } });
+      assert.equal(panel.props?.theme, dark ? "vantablack" : "white");
+      const primary = find(panel, settings);
+      const secondary = find(panel, key);
+      const row = nodes(panel).find(
+        (node) => node.children?.includes(primary) && node.children.includes(secondary),
+      );
+      assert.ok(row);
+      assert.match(String(row.props?.tw), /\bw-full\b/);
+      assert.match(String(row.props?.tw), /\bflex-wrap\b/);
+      click(primary);
+      click(secondary);
+      assert.deepEqual(open.mock.calls, [[{ section: "inputs" }]]);
+      assert.deepEqual(openURL.mock.calls, [["https://domain.pizza/docs/openapi"]]);
+      open.mockClear();
+      openURL.mockClear();
+    }
+  }
+});
+
 test("enforces UI contracts across setup, home, detail tabs, toast, themes and languages", async () => {
   const settingsCalls: unknown[] = [];
   const toastSpy = vi.fn<() => void>();
@@ -441,6 +474,21 @@ test("pre-warms language from navigator, invalidates on locale change, and toler
   assert.equal(langMod.langOf({ inputs: {} }), "en");
 });
 
+test("opens Domain.Pizza from the same tray action in both languages", () => {
+  const openURL = vi.fn<(url: string) => void>();
+  Object.assign($metrix, { openURL });
+  const dashboard = createDashboard();
+  for (const lang of ["en", "zh"]) {
+    const { menu } = dashboard.render({ inputs: { lang } }).tray;
+    assert.equal(menu.length, 1);
+    assert.equal(menu[0]!.id, "open-domain-pizza");
+    assert.match(menu[0]!.icon, /^ri:/);
+    menu[0]!.onClick();
+    assert.deepEqual(openURL.mock.calls, [["https://domain.pizza"]]);
+    openURL.mockClear();
+  }
+});
+
 test("keeps temporary input errors out of tray.error and guards share-action panel.open", async () => {
   Object.assign($metrix, {
     secret: () => "tray-key",
@@ -466,7 +514,7 @@ test("keeps temporary input errors out of tray.error and guards share-action pan
 test("renders manifest with min-app-version 0.6.0, no unused intl api, zh token label and actions", () => {
   const xml = renderBar(manifest, "export default {};");
   assert.match(xml, /min-app-version="0\.6\.0"/);
-  assert.match(xml, /version="0\.3\.2"/);
+  assert.match(xml, /version="0\.3\.3"/);
   assert.ok(!xml.includes("intl"));
   assert.match(xml, /<locale lang="zh-Hans" label="API 密钥"/);
   assert.match(xml, /<selection-actions>/);

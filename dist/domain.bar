@@ -1,4 +1,4 @@
-<bar protocol-version="0" min-app-version="0.6.0" id="domain" title="Domain.Pizza" version="0.3.2" description="Domain lookup, DNS, prices and watches" icon="ri:link" category="utilities" refresh="1h" material="solid" open-mode="dialog" window-style="standard" widget="true" homepage="https://github.com/miantiao-me/domain.bar" license="Apache-2.0">
+<bar protocol-version="0" min-app-version="0.6.0" id="domain" title="Domain.Pizza" version="0.3.3" description="Domain lookup, DNS, prices and watches" icon="ri:link" category="utilities" refresh="1h" material="solid" open-mode="dialog" window-style="standard" widget="true" homepage="https://github.com/miantiao-me/domain.bar" license="Apache-2.0">
   <locale lang="zh-Hans" description="查询域名、DNS 和价格，查看关注列表" />
   <selection-actions>
     <action id="preview-domain" title="Inspect domain" match="url" present="popover">
@@ -221,7 +221,7 @@ function toastView(toast, closeLabel, onClose) {
 }
 function setup(options) {
 	const c = palette();
-	return h("Column", { tw: "flex-1 min-h-0 items-center justify-center gap-2 px-8 py-6" }, Icon(options.icon, 24, c.accent), T(options.title, { tw: "text-[14px] font-semibold text-center" }), T(options.body, { tw: `text-[12px] text-[${c.muted}] text-center leading-snug` }), options.actions?.length ? h("Row", { tw: "pt-1 gap-2 items-center justify-center" }, ...options.actions.map((action) => actionButton(action.label, action.onClick, {
+	return h("Column", { tw: "flex-1 min-h-0 items-center justify-center gap-2 px-8 py-6" }, Icon(options.icon, 24, c.accent), T(options.title, { tw: "text-[14px] font-semibold text-center" }), T(options.body, { tw: `text-[12px] text-[${c.muted}] text-center leading-snug` }), options.actions?.length ? h("Row", { tw: "w-full flex-wrap pt-1 gap-2 items-center justify-center" }, ...options.actions.map((action) => actionButton(action.label, action.onClick, {
 		icon: action.icon,
 		primary: action.primary
 	}))) : null);
@@ -1258,6 +1258,8 @@ function createDashboard() {
 					error: model.trayError,
 					tooltip: "Domain.Pizza",
 					menu: [{
+						id: "open-domain-pizza",
+						icon: "ri:external-link-line",
 						label: "Domain.Pizza",
 						onClick: () => $metrix.openURL("https://domain.pizza")
 					}]

@@ -1,6 +1,6 @@
 {
   "name": "domain-bar",
-  "version": "0.3.2",
+  "version": "0.3.3",
   "private": true,
   "description": "Domain lookup, DNS, prices and watches dashboard for Metrix.Bar",
   "homepage": "https://github.com/miantiao-me/domain.bar",

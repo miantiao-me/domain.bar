@@ -310,7 +310,7 @@ export function setup(options: {
     options.actions?.length
       ? h(
           "Row",
-          { tw: "pt-1 gap-2 items-center justify-center" },
+          { tw: "w-full flex-wrap pt-1 gap-2 items-center justify-center" },
           ...options.actions.map((action) =>
             actionButton(action.label, action.onClick, {
               icon: action.icon,

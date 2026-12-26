@@ -3,7 +3,7 @@ import { languageInput, type BarManifest } from "./src/shared/manifest.ts";
 const manifest: BarManifest = {
   id: "domain",
   title: "Domain.Pizza",
-  version: "0.3.2",
+  version: "0.3.3",
   minAppVersion: "0.6.0",
   category: "utilities",
   description: "Domain lookup, DNS, prices and watches",
